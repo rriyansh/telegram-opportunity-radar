@@ -56,6 +56,12 @@ python3 -m venv .venv
 PYTHON_BIN="$PWD/.venv/bin/python" ./run.sh --prompt-token
 ```
 
+### Keep the running bot on main
+
+After installing the media requirements, run `.venv/bin/python watch.py` from a clean `main` checkout of the official repo. This is opt-in: the watcher fetches official `main` every 30 seconds, fast-forwards only, installs changed media requirements, and restarts the bot when it picks up a new commit. It refuses to overwrite tracked edits or divergent history. The token is prompted once and passed through the bot process environment, not put in a command or written to disk. Keep the terminal open; stop with Ctrl+C. For config other than the token, export environment variables before running the watcher.
+
+QR PNGs use dark violet-to-blue modules on a white quiet zone, rendered locally.
+
 ## What replies look like
 
 English, हिन्दी and Hinglish are supported. Your selection persists in SQLite. Before you choose, the bot uses Telegram's English/Hindi device language when recognized, then falls back to `RADAR_DEFAULT_LANGUAGE`. The interface is translated; listing titles and descriptions remain in the source's wording.

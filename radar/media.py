@@ -37,6 +37,12 @@ MESSAGES = {
     "video_usage": ("Send /video followed by a public direct MP4 link from X or Reddit. Post pages, private videos and stories aren't supported. Use only videos you're allowed to download.",
                     "/video के बाद X या Reddit का public direct MP4 लिंक डालो। Post pages, private videos और stories supported नहीं हैं।",
                     "/video ke baad X ya Reddit ka public direct MP4 link daalo. Post pages, private videos aur stories supported nahi hain."),
+    "video_page": ("That's a post page, not a video file. Send the public direct MP4 link, or use /qr with this URL.",
+                   "ये post का पेज है, MP4 फ़ाइल नहीं। Public direct MP4 लिंक भेजो या इस लिंक के लिए /qr इस्तेमाल करो।",
+                   "Yeh post page hai, MP4 file nahi. Public direct MP4 link bhejo ya is link ke liye /qr use karo."),
+    "video_provider": ("This site isn't supported for video. Send a public direct MP4 from X or Reddit. For this link, you can use /qr.",
+                       "इस साइट से वीडियो supported नहीं है। X या Reddit का public direct MP4 भेजो। इस लिंक के लिए /qr इस्तेमाल कर सकते हो।",
+                       "Yeh site video ke liye supported nahi hai. X ya Reddit ka public direct MP4 bhejo; is link ke liye /qr use karo."),
     "video_refused": ("Telegram couldn't fetch this MP4. The link may be expired, inaccessible or too large.",
                       "Telegram MP4 नहीं ला पाया। लिंक expire हो सकता है, या file बड़ी या inaccessible हो सकती है।",
                       "Telegram MP4 nahi la paaya. Link expired, inaccessible ya file badi ho sakti hai."),
@@ -64,14 +70,29 @@ def qr_png(text: str) -> bytes:
         raise MediaError("qr_usage")
     try:
         import qrcode
-        from qrcode.image.pure import PyPNGImage
+        import png
     except ImportError:
         raise MediaError("qr_unavailable") from None
-    qr = qrcode.QRCode(box_size=8, border=4, image_factory=PyPNGImage)
+    qr = qrcode.QRCode(error_correction=qrcode.constants.ERROR_CORRECT_Q, border=4)
     qr.add_data(text)
     qr.make()
+    matrix = qr.get_matrix()
+    scale = 8 if len(matrix) <= 80 else 5
+    size = len(matrix) * scale
+
+    def pixels():
+        # Both stops are dark on white; keep every finder pattern and the full quiet zone.
+        for y, row in enumerate(matrix):
+            scanline = []
+            for x, active in enumerate(row):
+                i = (x + y) / (2 * (len(matrix) - 1))
+                color = (int(55 - 28 * i), int(26 + 32 * i), int(105 + 26 * i)) if active else (255, 255, 255)
+                scanline.extend(color * scale)
+            for _ in range(scale):
+                yield scanline
+
     buffer = BytesIO()
-    qr.make_image().save(buffer)
+    png.Writer(size, size, greyscale=False).write(buffer, pixels())
     return buffer.getvalue()
 
 
@@ -86,7 +107,14 @@ def video_url(raw: str) -> str:
         raise MediaError("video_usage") from None
     hosts = {"video.twimg.com": X_MP4, "v.redd.it": REDDIT_MP4}
     rule = hosts.get(url.netloc.lower())
-    if url.scheme != "https" or not rule or not rule.fullmatch(url.path) or url.fragment:
+    if url.scheme != "https" or url.fragment or not url.netloc or url.username is not None:
+        raise MediaError("video_usage")
+    if url.netloc.lower() in {"x.com", "www.x.com", "twitter.com", "www.twitter.com",
+                             "reddit.com", "www.reddit.com", "old.reddit.com", "redd.it"}:
+        raise MediaError("video_page")
+    if not rule:
+        raise MediaError("video_provider")
+    if not rule.fullmatch(url.path):
         raise MediaError("video_usage")
     # Keep standard X CDN tag parameters, but never accept signed/private asset credentials.
     if url.query and (url.netloc.lower() != "video.twimg.com" or not re.fullmatch(r"tag=[0-9]{1,5}", url.query)):
