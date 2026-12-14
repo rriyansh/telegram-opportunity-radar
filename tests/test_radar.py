@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from radar.bot import ApiError, Bot, DEMO, Opportunity, Store, Telegram, WIDGET, load_catalog, plain, rich
+from radar.bot import ApiError, Bot, DEMO, Opportunity, Store, Telegram, WIDGET, load_catalog, plain, rich, widget_state
 
 
 def msg(text, user=7, chat=7, kind="private", **more):
@@ -79,7 +79,7 @@ class BotTests(unittest.TestCase):
         w["widget_query"]["from"]["id"] = 17
         b.handle(w)
         self.assertEqual(api.calls[-1][0],"answerWidgetQuery")
-        self.assertIn("not available", api.calls[-1][1]["data"])
+        self.assertIn("unavailable", api.calls[-1][1]["data"])
         self.assertLessEqual(len(zlib.compress(WIDGET.encode(),9)),4096)
 
     def test_widget_failure_falls_back_to_rich(self):
@@ -140,6 +140,59 @@ class BotTests(unittest.TestCase):
                     load_catalog(path)
             path.write_text(json.dumps([good]))
             self.assertTrue(load_catalog(path)[0].live(datetime.now(timezone.utc)))
+
+    def test_language_selection_persists_and_replies_use_it(self):
+        api = Fake()
+        with tempfile.TemporaryDirectory() as d:
+            database = str(Path(d) / "radar.db")
+            store = Store(database)
+            with closing(store.db):
+                bot = Bot(api, store, [])
+                bot.handle(msg("/lang"))
+                options = api.calls[-1][1]["reply_markup"]["inline_keyboard"][0]
+                self.assertEqual([x["callback_data"] for x in options], ["lang:en", "lang:hi", "lang:hinglish"])
+                selection = callback("unused")
+                selection["callback_query"]["data"] = "lang:hi"
+                selection["callback_query"]["message"]["chat"]["type"] = "private"
+                bot.handle(selection)
+                self.assertIn("भाषा सेट हो गई", api.calls[-1][1]["text"])
+            store = Store(database)
+            with closing(store.db):
+                bot = Bot(api, store, [])
+                bot.handle(msg("/demo"))
+                out = api.calls[-1][1]["rich_message"]["blocks"]
+                self.assertEqual(out[0]["text"], "इंटर्नशिप का नमूना")
+                self.assertEqual(out[-1]["buttons"][1]["text"], "सेव करें")
+                bot.handle(callback("save", message=api.sent))
+                self.assertIn("सेव हो गया", str(api.calls[-1]))
+
+    def test_language_callback_rejects_group_and_other_accounts(self):
+        for actor, chat, chat_type in ((17,7,"private"), (7,-17,"group")):
+            api = Fake()
+            selection = callback("unused", user=actor, chat=chat)
+            selection["callback_query"]["message"]["chat"]["type"] = chat_type
+            selection["callback_query"]["data"] = "lang:hi"
+            Bot(api, self.store, []).handle(selection)
+            self.assertIsNone(self.store.get_language(actor))
+            self.assertEqual([m for m,_ in api.calls], ["answerCallbackQuery"])
+
+    def test_localized_widget_is_byte_bounded(self):
+        long = Opportunity("one","Role","Org","📝" * 400,"https://example.com")
+        data = widget_state(long,"reviewed",expanded=True,locale="hi")
+        self.assertLessEqual(len(data.encode("utf-8")),1024)
+        parsed = json.loads(data)
+        self.assertEqual(parsed["labels"]["save"],"सेव करें")
+        self.assertIn("📝",parsed["label"])
+
+    def test_hindi_language_code_and_custom_default(self):
+        api = Fake()
+        bot = Bot(api,self.store,[],default_locale="hinglish")
+        entry = msg("/start")
+        entry["message"]["from"]["language_code"] = "hi-IN"
+        bot.handle(entry)
+        self.assertIn("खुले अवसर",api.calls[-1][1]["text"])
+        bot.handle(msg("/start",user=8,chat=8))
+        self.assertIn("listings dekho",api.calls[-1][1]["text"])
 
     def test_http_mock_round_trip(self):
         history = []

@@ -12,6 +12,7 @@ import logging
 import os
 from pathlib import Path
 import re
+import signal
 import sqlite3
 import time
 from urllib.error import HTTPError, URLError
@@ -19,9 +20,10 @@ from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 import zlib
 
+from .i18n import LANGUAGES, LANGUAGE_NAMES, auto_language, tr
+
 LOG = logging.getLogger("radar")
 ACTIONS = {"details", "save", "skip"}
-LABELS = {"new": "Ready to review", "reviewed": "Details viewed", "saved": "Saved", "skipped": "Skipped"}
 TOKEN = re.compile(r"\d+:[\w-]+", re.ASCII)
 WIDGET = Path(__file__).with_name("widget.html").read_text(encoding="utf-8")
 
@@ -120,12 +122,15 @@ class Store:
     def __init__(self, path: str):
         self.db = sqlite3.connect(path)
         self.db.row_factory = sqlite3.Row
+        self.db.execute("PRAGMA busy_timeout=5000")
+        self.db.execute("PRAGMA journal_mode=WAL")
         self.db.executescript("""
             CREATE TABLE IF NOT EXISTS card (
                 chat INTEGER, message INTEGER, owner INTEGER NOT NULL,
                 opportunity TEXT NOT NULL, mode TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'new',
                 PRIMARY KEY (chat, message)
             );
+            CREATE TABLE IF NOT EXISTS preference (owner INTEGER PRIMARY KEY, locale TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS cursor (id INTEGER PRIMARY KEY CHECK (id=1), offset INTEGER);
         """)
 
@@ -158,6 +163,16 @@ class Store:
                 items.setdefault(entry.id, entry)
         return list(items.values())
 
+    def get_language(self, owner: int):
+        row = self.db.execute("SELECT locale FROM preference WHERE owner=?", (owner,)).fetchone()
+        return row[0] if row else None
+
+    def set_language(self, owner: int, locale: str):
+        if locale not in LANGUAGES:
+            raise ValueError("Unsupported locale.")
+        with self.db:
+            self.db.execute("INSERT OR REPLACE INTO preference VALUES (?,?)", (owner, locale))
+
     def get_offset(self):
         row = self.db.execute("SELECT offset FROM cursor WHERE id=1").fetchone()
         return row[0] if row else 0
@@ -167,92 +182,115 @@ class Store:
             self.db.execute("INSERT OR REPLACE INTO cursor VALUES (1,?)", (offset,))
 
 
-def flow(status: str) -> str:
-    step = {"new": "Review", "reviewed": "Decide", "saved": "Follow up", "skipped": "Decide"}[status]
-    return " → ".join(f"[{name}]" if name == step else name for name in ("Review", "Decide", "Follow up"))
+def flow(status: str, locale: str = "en") -> str:
+    active = {"new": "review", "reviewed": "decide", "saved": "follow", "skipped": "decide"}[status]
+    return " → ".join(f"[{tr(locale, step)}]" if step == active else tr(locale, step)
+                      for step in ("review", "decide", "follow"))
 
 
-def details(item: Opportunity) -> str:
+def title(item: Opportunity, locale: str) -> str:
+    return tr(locale, "demo_title") if item.demo else item.title
+
+
+def details(item: Opportunity, locale: str = "en") -> str:
     if item.demo:
-        return item.summary
-    due = item.deadline or "Deadline not independently verified"
+        return tr(locale, "demo_body")
+    due = item.deadline or tr(locale, "unknown")
     if item.deadline and not item.live(datetime.now(timezone.utc)):
-        due += " (expired)"
-    return f"{item.summary}\nDeadline: {due}"
+        due += f" ({tr(locale, 'expired')})"
+    return f"{item.summary}\n{tr(locale, 'deadline')}: {due}"
 
 
-def buttons(item: Opportunity):
+def buttons(item: Opportunity, locale: str = "en"):
     row = [
-        {"text":"Details", "callback_data":"radar:details", "style":"primary"},
-        {"text":"Save", "callback_data":"radar:save", "style":"success"},
-        {"text":"Skip", "callback_data":"radar:skip", "style":"danger"},
+        {"text":tr(locale, "details"), "callback_data":"radar:details", "style":"primary"},
+        {"text":tr(locale, "save"), "callback_data":"radar:save", "style":"success"},
+        {"text":tr(locale, "skip"), "callback_data":"radar:skip", "style":"danger"},
     ]
     if item.source:
-        row.append({"text":"Official source", "url":item.source, "style":"primary"})
+        row.append({"text":tr(locale, "source"), "url":item.source, "style":"primary"})
     return row
 
 
-def rich(item: Opportunity, status: str) -> dict:
+def rich(item: Opportunity, status: str, locale: str = "en") -> dict:
+    row = buttons(item, locale)
     return {"blocks":[
-        {"type":"heading", "text":item.title, "size":2}, {"type":"paragraph", "text":item.organizer},
-        {"type":"paragraph", "text":flow(status)}, {"type":"paragraph", "text":LABELS[status]},
-        {"type":"paragraph", "text":details(item)},
-        {"type":"buttons", "buttons":buttons(item)[:3]},
-        *([{"type":"buttons", "buttons":buttons(item)[3:]}] if item.source else []),
+        {"type":"heading", "text":title(item, locale), "size":2}, {"type":"paragraph", "text":item.organizer},
+        {"type":"paragraph", "text":flow(status, locale)}, {"type":"paragraph", "text":tr(locale, status)},
+        {"type":"paragraph", "text":details(item, locale)},
+        {"type":"buttons", "buttons":row[:3]},
+        *([{"type":"buttons", "buttons":row[3:]}] if item.source else []),
     ]}
 
 
-def plain(item: Opportunity, status: str, *, colored: bool = True) -> dict:
-    row = buttons(item)
+def plain(item: Opportunity, status: str, *, colored: bool = True, locale: str = "en") -> dict:
+    row = buttons(item, locale)
     if not colored:
-        row = [{k:v for k,v in item.items() if k != "style"} for item in row]
-    return {"text": f"<b>{escape(item.title)}</b>\n{escape(item.organizer)}\n\n"
-                    f"<code>{escape(flow(status))}</code>\n{escape(LABELS[status])}\n\n{escape(details(item))}",
+        row = [{k:v for k,v in button.items() if k != "style"} for button in row]
+    return {"text": f"<b>{escape(title(item, locale))}</b>\n{escape(item.organizer)}\n\n"
+                    f"<code>{escape(flow(status, locale))}</code>\n{escape(tr(locale, status))}\n\n{escape(details(item, locale))}",
             "parse_mode":"HTML", "reply_markup":{"inline_keyboard":[row[:3], *([row[3:]] if len(row) > 3 else [])]}}
 
 
-def widget_state(item: Opportunity, status: str, *, expanded: bool = False) -> str:
-    label = LABELS[status] + (": " + details(item)[:185] if expanded else ".")
-    data = json.dumps({"status":status, "label":label}, ensure_ascii=False, separators=(",",":"))
-    if len(data.encode()) > 1024:
-        return json.dumps({"status":status, "label":LABELS[status]})
-    return data
+def widget_state(item: Opportunity, status: str, *, expanded: bool = False, locale: str = "en") -> str:
+    state = {"status":status, "label":tr(locale, status),
+             "labels":{key:tr(locale, key) for key in ("review", "decide", "follow", "details", "save", "skip", "retry")}}
+    def dump():
+        return json.dumps(state, ensure_ascii=False, separators=(",",":"))
+
+    base = len(dump().encode("utf-8"))
+    if expanded:
+        # Shrink at codepoint boundaries; include escaping and non-ASCII bytes in the Telegram limit.
+        body = details(item, locale)[:240]
+        while body:
+            state["label"] = f"{tr(locale, status)}: {body}"
+            if len(dump().encode("utf-8")) <= 1024:
+                break
+            body = body[:-1]
+        if not body:
+            state["label"] = tr(locale, status)
+    assert base <= 1024
+    return dump()
 
 
 class Bot:
-    def __init__(self, api, store: Store, catalog: list[Opportunity], allowed_users: set[int] | None = None):
+    def __init__(self, api, store: Store, catalog: list[Opportunity], allowed_users: set[int] | None = None, default_locale: str = "en"):
         self.api, self.store, self.catalog = api, store, catalog
         self.allowed_users = allowed_users or set()
+        self.default_locale = default_locale
+
+    def locale(self, user: dict) -> str:
+        return self.store.get_language(user.get("id", 0)) or auto_language(user.get("language_code"), self.default_locale)
 
     def permit(self, user: int) -> bool:
         return user > 0 and (not self.allowed_users or user in self.allowed_users)
 
-    def send_card(self, chat, owner, item, private, widget=False, thread=None):
+    def send_card(self, chat, owner, item, private, widget=False, thread=None, locale="en"):
         target = {"chat_id":chat, **({"message_thread_id":thread} if thread else {})}
         response = None
         if widget and private:
             try:
                 response = self.api.call("sendWidget", **target, html=WIDGET, allow_queries=True,
-                                         chat_data=widget_state(item, "new"),
-                                         caption=item.title + (f"\n{item.source}" if item.source else ""))
+                                         chat_data=widget_state(item, "new", locale=locale),
+                                         caption=title(item, locale) + (f"\n{item.source}" if item.source else ""))
                 mode = "widget"
             except ApiError as exc:
                 if exc.code not in (400, 404, 501):
                     raise
         if response is None:
             try:
-                response = self.api.call("sendRichMessage", **target, rich_message=rich(item, "new"))
+                response = self.api.call("sendRichMessage", **target, rich_message=rich(item, "new", locale))
                 mode = "rich"
             except ApiError as exc:
                 if exc.code not in (400, 404, 501):
                     raise
                 try:
-                    response = self.api.call("sendMessage", **target, **plain(item, "new"))
+                    response = self.api.call("sendMessage", **target, **plain(item, "new", locale=locale))
                     mode = "plain"
                 except ApiError as secondary:
                     if secondary.code != 400:
                         raise
-                    response = self.api.call("sendMessage", **target, **plain(item, "new", colored=False))
+                    response = self.api.call("sendMessage", **target, **plain(item, "new", colored=False, locale=locale))
                     mode = "plain_unstyled"
         self.store.add(chat, response["message_id"], owner, item, mode)
 
@@ -268,48 +306,76 @@ class Bot:
         chat, user = message["chat"], message.get("from", {}).get("id", 0)
         if not self.permit(user):
             return
-        command = message["text"].split(maxsplit=1)[0]
+        locale = self.locale(message["from"])
+        command, *parts = message["text"].split(maxsplit=1)
         command = command.split("@", 1)[0]
         thread = message.get("message_thread_id") if message.get("is_topic_message") else None
         target = {"chat_id":chat["id"], **({"message_thread_id":thread} if thread else {})}
-        if command in ("/demo", "/widget"):
+        if command == "/lang":
+            if chat["type"] != "private":
+                self.api.call("sendMessage", **target, text=tr(locale, "private"))
+                return
+            choice = parts[0].strip().lower() if parts else ""
+            if choice in LANGUAGES:
+                self.store.set_language(user, choice)
+                self.api.call("sendMessage", **target, text=tr(choice, "changed").format(language=LANGUAGE_NAMES[choice]))
+            elif choice:
+                self.api.call("sendMessage", **target, text=tr(locale, "usage"))
+            else:
+                self.api.call("sendMessage", **target, text=tr(locale, "choose"), reply_markup={
+                    "inline_keyboard":[[{"text":LANGUAGE_NAMES[key], "callback_data":f"lang:{key}"} for key in LANGUAGES]]
+                })
+        elif command in ("/demo", "/widget"):
             self.send_card(chat["id"], user, DEMO, chat["type"]=="private",
-                           widget=command=="/widget", thread=thread)
+                           widget=command=="/widget", thread=thread, locale=locale)
         elif command == "/radar":
             now = datetime.now(timezone.utc)
             live = [entry for entry in self.catalog if entry.live(now)]
             if live:
                 for entry in live[:3]:
-                    self.send_card(chat["id"], user, entry, chat["type"]=="private", thread=thread)
+                    self.send_card(chat["id"], user, entry, chat["type"]=="private", thread=thread, locale=locale)
             else:
-                self.api.call("sendMessage", **target, text="No current listings in the curated catalog. Use /demo to try the workflow.")
+                self.api.call("sendMessage", **target, text=tr(locale, "empty"))
         elif command == "/saved":
             if chat["type"] != "private":
-                self.api.call("sendMessage", **target, text="Open the bot privately to view saved opportunities.")
+                self.api.call("sendMessage", **target, text=tr(locale, "private"))
                 return
             items = self.store.saved(user)[:10]
             self.api.call("sendMessage", **target, text="\n".join(
-                f"• {entry.title} — {entry.source}" for entry in items)[:3900] or "No saved opportunities yet.")
+                f"• {entry.title} — {entry.source}" for entry in items)[:3900] or tr(locale, "empty_saved"))
         elif command in ("/start", "/help"):
-            self.api.call("sendMessage", **target, text="Opportunity Radar\n/radar – current catalog\n/demo – colorful message card\n/widget – interactive private-chat flowchart\n/saved – your saved opportunities")
+            self.api.call("sendMessage", **target, text=tr(locale, "help"))
 
     def callback(self, query):
         prefix, _, action = query.get("data", "").partition(":")
         user = query.get("from", {}).get("id", 0)
         message = query.get("message") or {}
+        locale = self.locale(query.get("from", {}))
+        if prefix == "lang":
+            chat = message.get("chat", {})
+            if self.permit(user) and action in LANGUAGES and chat.get("type") == "private" and chat.get("id") == user:
+                self.store.set_language(user, action)
+                label = tr(action, "changed").format(language=LANGUAGE_NAMES[action])
+                self.api.call("answerCallbackQuery", callback_query_id=query["id"], text=label)
+                if message.get("message_id"):
+                    self.api.call("editMessageText", chat_id=user, message_id=message["message_id"],
+                                  text=label, reply_markup={"inline_keyboard":[]})
+            else:
+                self.api.call("answerCallbackQuery", callback_query_id=query["id"], text=tr(locale, "unavailable"))
+            return
         result = None
         if prefix == "radar" and action in ACTIONS and self.permit(user) and message.get("chat") and message.get("message_id"):
             result = self.store.act(message["chat"]["id"], message["message_id"], user, action)
         self.api.call("answerCallbackQuery", callback_query_id=query["id"],
-                      text=LABELS[result[2]] if result else "This card belongs to another user or has expired.")
+                      text=tr(locale, result[2] if result else "unavailable"))
         if result:
             item, mode, status = result
             target = {"chat_id":message["chat"]["id"], "message_id":message["message_id"]}
             try:
                 if mode == "rich":
-                    self.api.call("editMessageText", **target, rich_message=rich(item, status))
+                    self.api.call("editMessageText", **target, rich_message=rich(item, status, locale))
                 elif mode in ("plain", "plain_unstyled"):
-                    self.api.call("editMessageText", **target, **plain(item, status, colored=mode=="plain"))
+                    self.api.call("editMessageText", **target, **plain(item, status, colored=mode=="plain", locale=locale))
             except ApiError as exc:
                 if exc.code != 400:
                     raise
@@ -319,20 +385,22 @@ class Bot:
         user = query.get("from", {}).get("id", 0)
         chat, message = query.get("chat") or {}, query.get("message_id")
         action = query.get("data")
+        locale = self.locale(query.get("from", {}))
         result = None
         if (action in ACTIONS and self.permit(user) and chat.get("type") == "private"
                 and chat.get("id") == user and message and query.get("type", {}).get("type") == "data"):
             result = self.store.act(chat["id"], message, user, action)
         if result is None or result[1] != "widget":
-            self.api.call("answerWidgetQuery", widget_query_id=query["id"], data='{"label":"This card is not available."}')
+            self.api.call("answerWidgetQuery", widget_query_id=query["id"], data=json.dumps({"label":tr(locale, "unavailable")}, ensure_ascii=False))
             return
         item, _, status = result
-        data = widget_state(item, status, expanded=action=="details")
+        data = widget_state(item, status, expanded=action=="details", locale=locale)
         self.api.call("answerWidgetQuery", widget_query_id=query["id"], data=data)
         self.api.call("editMessageWidgetData", chat_id=chat["id"], message_id=message, chat_data=data)
 
     def poll(self, *, once=False):
         delay = 1
+        LOG.info("Telegram poller started")
         while True:
             try:
                 updates = self.api.call("getUpdates", offset=self.store.get_offset(),
@@ -362,14 +430,19 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--catalog", type=Path, default=Path("opportunities.json"))
     p.add_argument("--db", default=os.environ.get("RADAR_DB", "radar.sqlite3"))
+    p.add_argument("--language", choices=LANGUAGES, default=os.environ.get("RADAR_DEFAULT_LANGUAGE", "en"),
+                   help="Default locale; with --preview it selects the preview language.")
     p.add_argument("--preview", action="store_true", help="Emit demo API payloads; no token or network.")
+    p.add_argument("--check", action="store_true", help="Verify bot identity and polling readiness without sending messages.")
     p.add_argument("--once", action="store_true", help="Process one poll, then exit.")
     args = p.parse_args()
     if len(WIDGET.encode()) > 32768 or len(zlib.compress(WIDGET.encode(), level=9)) > 4096:
         p.error("Widget exceeds Telegram limits.")
+    if args.language not in LANGUAGES:
+        p.error("RADAR_DEFAULT_LANGUAGE must be en, hi or hinglish.")
     if args.preview:
-        print(json.dumps({"rich_message":rich(DEMO,"new"), "fallback":plain(DEMO,"new"),
-                          "widget_state":json.loads(widget_state(DEMO,"new"))}, ensure_ascii=False, indent=2))
+        print(json.dumps({"rich_message":rich(DEMO,"new",args.language), "fallback":plain(DEMO,"new",locale=args.language),
+                          "widget_state":json.loads(widget_state(DEMO,"new",locale=args.language))}, ensure_ascii=False, indent=2))
         return
     token = os.environ.get("TELEGRAM_BOT_TOKEN", "")
     try:
@@ -381,10 +454,27 @@ def main():
     except (ValueError, TypeError, OSError) as exc:
         p.error(str(exc))
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
+    if args.check:
+        try:
+            account = api.call("getMe")
+            webhook = api.call("getWebhookInfo")
+        except ApiError as error:
+            p.exit(1, f"{error}\n")
+        if webhook.get("url"):
+            p.exit(1, "A webhook is configured. Remove it intentionally before switching to polling.\n")
+        # Neither token nor webhook URL is output.
+        print(f"Polling preflight OK for @{account['username']}; catalog entries: {len(catalog)}.")
+        return
+    os.umask(0o077)
+
+    def shutdown(_signum, _frame):
+        raise KeyboardInterrupt
+
+    signal.signal(signal.SIGTERM, shutdown)
     store = Store(args.db)
     with closing(store.db):
         try:
-            Bot(api, store, catalog, users).poll(once=args.once)
+            Bot(api, store, catalog, users, args.language).poll(once=args.once)
         except KeyboardInterrupt:
             return
         except ApiError as error:

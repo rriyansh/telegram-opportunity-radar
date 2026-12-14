@@ -6,11 +6,11 @@ nav{display:flex;flex-wrap:wrap;gap:6px} button{padding:6px 10px} #feedback{marg
 <main>
 <h3>Opportunity Radar</h3>
 <svg viewBox="0 0 300 46" aria-label="Workflow: Review, Decide, Follow up" role="img">
-<rect id="review" x="1" y="6" width="84" height="32" rx="9"/><text x="21" y="26">Review</text>
+<rect id="review" x="1" y="6" width="84" height="32" rx="9"/><text id="step-review" x="43" y="26" text-anchor="middle">Review</text>
 <path d="M87 22h19m-5-4 5 4-5 4"/>
-<rect id="decide" x="108" y="6" width="84" height="32" rx="9"/><text x="130" y="26">Decide</text>
+<rect id="decide" x="108" y="6" width="84" height="32" rx="9"/><text id="step-decide" x="150" y="26" text-anchor="middle">Decide</text>
 <path d="M194 22h19m-5-4 5 4-5 4"/>
-<rect id="follow" x="215" y="6" width="84" height="32" rx="9"/><text x="225" y="26">Follow up</text>
+<rect id="follow" x="215" y="6" width="84" height="32" rx="9"/><text id="step-follow" x="257" y="26" text-anchor="middle">Follow up</text>
 </svg>
 <p id="feedback">Loading…</p>
 <nav><button id="details">Details</button><button id="save">Save</button><button id="skip">Skip</button></nav>
@@ -19,9 +19,13 @@ nav{display:flex;flex-wrap:wrap;gap:6px} button{padding:6px 10px} #feedback{marg
 const byId = name => document.getElementById(name);
 const w = TelegramWidget;
 let busy = false;
+let words = {};
 function display(data) {
   let state;
   try { state = JSON.parse(data || w.chatData || '{}'); } catch { return; }
+  if (state.labels) words = state.labels;
+  for (const key of ['review','decide','follow']) if (words[key]) byId('step-' + key).textContent = words[key];
+  for (const key of ['details','save','skip']) if (words[key]) byId(key).textContent = words[key];
   byId('feedback').textContent = state.label || 'Review this opportunity.';
   const current = ({new:'review',reviewed:'decide',saved:'follow',skipped:'decide'})[state.status] || 'review';
   for (const key of ['review','decide','follow']) byId(key).setAttribute('data-active', String(current === key));
@@ -30,7 +34,7 @@ for (const key of ['details','save','skip']) byId(key).addEventListener('click',
   if (busy) return;
   busy = true;
   try { const answer = await w.request(key); display(answer.data); }
-  catch { byId('feedback').textContent = 'Could not update. Tap again to retry.'; }
+  catch { byId('feedback').textContent = words.retry || 'Could not update. Tap again to retry.'; }
   finally { busy = false; }
 });
 w.onEvent('chatDataChanged', () => display());
