@@ -34,6 +34,8 @@ Optional check without starting the bot: `./run.sh --check --prompt-token`. The 
 
 If Telegram rejects Rich Messages, the bot tries a regular inline keyboard with colored buttons, then the same keyboard without styles. It does not switch formats after an ambiguous network error, which could duplicate a message. The flowchart itself uses lightweight, sandboxed HTML/SVG and redraws when the bot writes new state. No Mini App hosting is needed.
 
+If polling shows `code 0`, the line after it gives a DNS, TLS, timeout, or response-format hint. Run `./run.sh --check --prompt-token` to check the connection without sending a message. Never include your token in a bug report.
+
 ## What replies look like
 
 English, हिन्दी and Hinglish are supported. Your selection persists in SQLite. Before you choose, the bot uses Telegram's English/Hindi device language when recognized, then falls back to `RADAR_DEFAULT_LANGUAGE`. The interface is translated; listing titles and descriptions remain in the source's wording.

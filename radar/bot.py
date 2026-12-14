@@ -14,7 +14,9 @@ import os
 from pathlib import Path
 import re
 import signal
+import socket
 import sqlite3
+import ssl
 import sys
 import time
 from urllib.error import HTTPError, URLError
@@ -32,9 +34,26 @@ WIDGET = Path(__file__).with_name("widget.html").read_text(encoding="utf-8")
 
 
 class ApiError(Exception):
-    def __init__(self, method: str, code: int, retry_after: int = 0):
-        super().__init__(f"{method} failed (code {code})")
+    def __init__(self, method: str, code: int, retry_after: int = 0, *, detail: str | None = None):
+        message = f"{method} failed (code {code})"
+        super().__init__(f"{message}: {detail}" if detail else message)
         self.code, self.retry_after = code, retry_after
+
+
+def transport_hint(error: BaseException) -> str:
+    # Never show the original exception; it may include the request URL or token.
+    reason = error.reason if isinstance(error, URLError) else error
+    if isinstance(reason, ssl.SSLCertVerificationError):
+        return "TLS certificate verification failed. Check Python's trusted certificates."
+    if isinstance(reason, ssl.SSLError):
+        return "TLS connection failed. Check your network or proxy."
+    if isinstance(reason, socket.gaierror):
+        return "DNS lookup failed. Check whether api.telegram.org resolves."
+    if isinstance(reason, TimeoutError):
+        return "Telegram did not respond in time. Check your connection."
+    if isinstance(reason, ValueError):
+        return "Telegram returned an unreadable response. Check your network or proxy."
+    return "Could not reach Telegram. Check your connection or proxy."
 
 
 class NoRedirect(HTTPRedirectHandler):
@@ -65,12 +84,15 @@ class Telegram:
                     error = {}
             retry = error.get("parameters", {}).get("retry_after", 0)
             raise ApiError(method, exc.code, int(retry)) from None
-        except (OSError, URLError, HTTPException, ValueError):
-            # Network errors may include the token-bearing request URL.
-            raise ApiError(method, 0) from None
-        if not result.get("ok"):
+        except (OSError, HTTPException, ValueError) as exc:
+            raise ApiError(method, 0, detail=transport_hint(exc)) from None
+        if not isinstance(result, dict) or type(result.get("ok")) is not bool:
+            raise ApiError(method, 0, detail="Telegram returned an unexpected response.") from None
+        if not result["ok"]:
             raise ApiError(method, int(result.get("error_code", 0)),
                            int(result.get("parameters", {}).get("retry_after", 0)))
+        if "result" not in result:
+            raise ApiError(method, 0, detail="Telegram response was missing its result.") from None
         return result["result"]
 
 
