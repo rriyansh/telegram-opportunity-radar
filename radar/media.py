@@ -5,6 +5,24 @@ from urllib.parse import urlsplit, urlunsplit
 
 
 MESSAGES = {
+    "headline": (
+        "Media Desk\n\nChoose a tool below, paste a public X or Reddit MP4 link, or send @username.\n\nFor your opportunity list, use /radar.",
+        "मीडिया डेस्क\n\nनीचे टूल चुनो, X या Reddit का public MP4 लिंक पेस्ट करो, या @username भेजो।\n\nखुले अवसर देखने के लिए /radar।",
+        "Media Desk\n\nNeeche tool chuno, X ya Reddit ka public MP4 link paste karo, ya @username bhejo.\n\nCurrent listings dekho: /radar.",
+    ),
+    "label_qr": ("Make a QR code", "QR बनाओ", "QR banao"),
+    "label_video": ("Send a video", "वीडियो भेजो", "Video bhejo"),
+    "label_profile": ("Find profile links", "प्रोफ़ाइल लिंक", "Profile links"),
+    "prompt_qr": ("Reply here with the text or link you want in your QR code.",
+                  "QR के लिए इसी मैसेज के जवाब में टेक्स्ट या लिंक भेजो।",
+                  "QR ke liye isi message ko text ya link se reply karo."),
+    "prompt_video": ("Reply here with a public direct X or Reddit MP4 link you have permission to save.",
+                     "इसी मैसेज के जवाब में X या Reddit का public direct MP4 लिंक भेजो जिसे सेव करने की अनुमति हो।",
+                     "Isi message ko authorized X ya Reddit public direct MP4 link se reply karo."),
+    "prompt_profile": ("Reply here with a public username, with or without @.",
+                       "इसी मैसेज के जवाब में public username भेजो। @ लगाना ज़रूरी नहीं।",
+                       "Isi message ko public username se reply karo. @ optional hai."),
+
     "tools": (
         "Media tools\n/qr <text or URL> — Generate a QR image\n/video <public direct MP4 URL> — Send an authorized video\n/profile <username> — Open possible public profiles",
         "मीडिया टूल्स\n/qr <टेक्स्ट या लिंक> — QR बनाओ\n/video <public direct MP4> — अनुमति वाला वीडियो लो\n/profile <username> — सार्वजनिक प्रोफ़ाइल लिंक",
@@ -90,3 +108,18 @@ def profile_links(raw: str) -> list[tuple[str, str]]:
     if not links:
         raise MediaError("profile_usage")
     return links
+
+
+def menu(locale: str) -> dict:
+    return {
+        "text": media_text(locale, "headline"),
+        "reply_markup": {"inline_keyboard": [
+            [{"text": media_text(locale, "label_" + tool), "callback_data": "home:" + tool}]
+            for tool in ("video", "qr", "profile")
+        ]},
+    }
+
+
+def menu_action(prompt: str) -> str | None:
+    return next((tool for tool in ("video", "qr", "profile")
+                 if prompt in MESSAGES["prompt_" + tool]), None)

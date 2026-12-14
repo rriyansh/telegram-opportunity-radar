@@ -26,7 +26,7 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 import warnings
 import zlib
 
-from .media import MediaError, media_text, profile_links, qr_png, video_url
+from .media import MediaError, media_text, menu, menu_action, profile_links, qr_png, video_url
 from .i18n import LANGUAGES, LANGUAGE_NAMES, auto_language, tr
 
 LOG = logging.getLogger("radar")
@@ -67,6 +67,7 @@ class Telegram:
     def __init__(self, token: str, *, base_url: str = "https://api.telegram.org"):
         if not TOKEN.fullmatch(token):
             raise ValueError("Set TELEGRAM_BOT_TOKEN to your BotFather token.")
+        self.bot_user_id = int(token.split(":", 1)[0])
         self.endpoint = base_url.rstrip("/") + "/bot" + token + "/"
         self.opener = build_opener(NoRedirect())
 
@@ -343,14 +344,33 @@ class Bot:
         if query := update.get("widget_query"):
             self.widget(query)
             return
-        if not (message := update.get("message", {})).get("text", "").startswith("/"):
+        message = update.get("message") or {}
+        text = message.get("text", "").strip()
+        if not text:
             return
         chat, user = message["chat"], message.get("from", {}).get("id", 0)
         if not self.permit(user):
             return
         locale = self.locale(message["from"])
-        command, *parts = message["text"].split(maxsplit=1)
-        command = command.split("@", 1)[0]
+        if text.startswith("/"):
+            command, *parts = text.split(maxsplit=1)
+            command = command.split("@", 1)[0]
+        elif chat["type"] == "private" and chat["id"] == user:
+            reply = message.get("reply_to_message") or {}
+            sender = reply.get("from") or {}
+            own_id = getattr(self.api, "bot_user_id", None)
+            action = (menu_action(reply.get("text", "")) if own_id is not None and
+                      sender.get("id") == own_id and sender.get("is_bot") is True else None)
+            if action:
+                command, parts = "/" + action, [text]
+            elif text.startswith("https://") and not any(c.isspace() for c in text):
+                command, parts = "/video", [text]
+            elif text.startswith("@") and not any(c.isspace() for c in text):
+                command, parts = "/profile", [text]
+            else:
+                return
+        else:
+            return
         thread = message.get("message_thread_id") if message.get("is_topic_message") else None
         target = {"chat_id":chat["id"], **({"message_thread_id":thread} if thread else {})}
         if command in ("/tools", "/qr", "/video", "/profile"):
@@ -376,7 +396,7 @@ class Bot:
                     self.api.call("sendMessage", **target, text=media_text(locale, "profiles"),
                                   reply_markup=markup)
                 else:
-                    self.api.call("sendMessage", **target, text=media_text(locale, "tools"))
+                    self.api.call("sendMessage", **target, **menu(locale))
             except MediaError as error:
                 self.api.call("sendMessage", **target, text=media_text(locale, str(error)))
         elif command == "/lang":
@@ -412,13 +432,26 @@ class Bot:
             self.api.call("sendMessage", **target, text="\n".join(
                 f"• {entry.title} — {entry.source}" for entry in items)[:3900] or tr(locale, "empty_saved"))
         elif command in ("/start", "/help"):
-            self.api.call("sendMessage", **target, text=tr(locale, "help"))
+            if command == "/start" and chat["type"] == "private" and chat["id"] == user:
+                self.api.call("sendMessage", **target, **menu(locale))
+            else:
+                self.api.call("sendMessage", **target, text=tr(locale, "help"))
 
     def callback(self, query):
         prefix, _, action = query.get("data", "").partition(":")
         user = query.get("from", {}).get("id", 0)
         message = query.get("message") or {}
         locale = self.locale(query.get("from", {}))
+        if prefix == "home":
+            chat = message.get("chat") or {}
+            if (action not in {"qr", "profile", "video"} or not self.permit(user) or
+                    chat.get("type") != "private" or chat.get("id") != user or not message.get("message_id")):
+                self.api.call("answerCallbackQuery", callback_query_id=query["id"], text=tr(locale, "unavailable"))
+                return
+            self.api.call("answerCallbackQuery", callback_query_id=query["id"])
+            self.api.call("sendMessage", chat_id=user, text=media_text(locale, "prompt_" + action),
+                          reply_markup={"force_reply": True})
+            return
         if prefix == "lang":
             chat = message.get("chat", {})
             if self.permit(user) and action in LANGUAGES and chat.get("type") == "private" and chat.get("id") == user:

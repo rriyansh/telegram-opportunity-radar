@@ -38,7 +38,7 @@ If polling shows `code 0`, the line after it gives a DNS, TLS, timeout, or respo
 
 ## Media tools in Telegram
 
-Send `/tools` in a private chat with the bot.
+Open the private chat and send `/start` or `/tools` for tappable Video, QR and Profile buttons. Tap a tool and reply to its prompt. You can also paste a direct MP4 link or send an `@username` without a command. Unrelated plain chat text is ignored.
 
 | Command | Result |
 |---|---|
