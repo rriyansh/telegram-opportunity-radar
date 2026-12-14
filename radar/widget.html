@@ -1,0 +1,39 @@
+<style>
+main{padding:12px;background:transparent} h3{margin:0 0 8px} svg{width:100%;display:block} rect{fill:#63738a;opacity:.23}
+[data-active="true"]{fill:#4e8df5;opacity:.85} text{fill:currentColor;font:11px system-ui} path{fill:none;stroke:currentColor;opacity:.65}
+nav{display:flex;flex-wrap:wrap;gap:6px} button{padding:6px 10px} #feedback{margin:7px 0 0}
+</style>
+<main>
+<h3>Opportunity Radar</h3>
+<svg viewBox="0 0 300 46" aria-label="Workflow: Review, Decide, Follow up" role="img">
+<rect id="review" x="1" y="6" width="84" height="32" rx="9"/><text x="21" y="26">Review</text>
+<path d="M87 22h19m-5-4 5 4-5 4"/>
+<rect id="decide" x="108" y="6" width="84" height="32" rx="9"/><text x="130" y="26">Decide</text>
+<path d="M194 22h19m-5-4 5 4-5 4"/>
+<rect id="follow" x="215" y="6" width="84" height="32" rx="9"/><text x="225" y="26">Follow up</text>
+</svg>
+<p id="feedback">Loading…</p>
+<nav><button id="details">Details</button><button id="save">Save</button><button id="skip">Skip</button></nav>
+</main>
+<script>
+const byId = name => document.getElementById(name);
+const w = TelegramWidget;
+let busy = false;
+function display(data) {
+  let state;
+  try { state = JSON.parse(data || w.chatData || '{}'); } catch { return; }
+  byId('feedback').textContent = state.label || 'Review this opportunity.';
+  const current = ({new:'review',reviewed:'decide',saved:'follow',skipped:'decide'})[state.status] || 'review';
+  for (const key of ['review','decide','follow']) byId(key).setAttribute('data-active', String(current === key));
+}
+for (const key of ['details','save','skip']) byId(key).addEventListener('click', async () => {
+  if (busy) return;
+  busy = true;
+  try { const answer = await w.request(key); display(answer.data); }
+  catch { byId('feedback').textContent = 'Could not update. Tap again to retry.'; }
+  finally { busy = false; }
+});
+w.onEvent('chatDataChanged', () => display());
+display();
+w.ready();
+</script>

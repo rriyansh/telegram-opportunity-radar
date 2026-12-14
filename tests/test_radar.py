@@ -1,0 +1,173 @@
+import json
+import tempfile
+import threading
+import unittest
+import zlib
+from contextlib import closing
+from datetime import datetime, timezone
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+from radar.bot import ApiError, Bot, DEMO, Opportunity, Store, Telegram, WIDGET, load_catalog, plain, rich
+
+
+def msg(text, user=7, chat=7, kind="private", **more):
+    return {"message":{"text":text, "from":{"id":user},
+                       "chat":{"id":chat, "type":kind}, **more}}
+
+
+def callback(action, user=7, chat=7, message=1):
+    return {"callback_query":{"id":"c1", "data":"radar:"+action, "from":{"id":user},
+                              "message":{"chat":{"id":chat}, "message_id":message}}}
+
+
+class Fake:
+    def __init__(self, failures=None):
+        self.calls, self.failures = [], dict(failures or {})
+        self.sent = 0
+
+    def call(self, method, **kwargs):
+        self.calls.append((method, kwargs))
+        if self.failures.get(method):
+            raise ApiError(method, self.failures[method].pop(0))
+        if method.startswith("send"):
+            self.sent += 1
+            return {"message_id":self.sent}
+        return True
+
+
+class BotTests(unittest.TestCase):
+    def setUp(self):
+        self.store = Store(":memory:")
+        self.addCleanup(self.store.db.close)
+
+    def test_rich_card_edit_and_foreign_callback(self):
+        api = Fake()
+        b = Bot(api, self.store, [])
+        b.handle(msg("/demo"))
+        b.handle(callback("save", user=8))
+        b.handle(callback("save"))
+        self.assertEqual([m for m, _ in api.calls],
+                         ["sendRichMessage","answerCallbackQuery","answerCallbackQuery","editMessageText"])
+        edit = api.calls[-1][1]
+        self.assertEqual(edit["message_id"], 1)
+        self.assertIn("Saved", json.dumps(edit["rich_message"]))
+        self.assertEqual([k["style"] for k in rich(DEMO,"new")["blocks"][-1]["buttons"]],
+                         ["primary", "success", "danger"])
+        self.assertEqual(self.store.saved(7), [])  # demo never pollutes real saves
+
+    def test_fallback_to_unstyled_in_same_forum_topic(self):
+        api = Fake({"sendWidget":[404], "sendRichMessage":[400], "sendMessage":[400]})
+        b = Bot(api, self.store, [])
+        b.handle(msg("/widget", chat=-17, kind="supergroup", is_topic_message=True, message_thread_id=26))
+        self.assertEqual([m for m, _ in api.calls], ["sendRichMessage", "sendMessage", "sendMessage"])
+        self.assertEqual(api.calls[-1][1]["message_thread_id"], 26)
+        self.assertNotIn("style", json.dumps(api.calls[-1][1]["reply_markup"]))
+        b.handle(callback("skip", chat=-17))
+        self.assertIn("Skipped", api.calls[-1][1]["text"])
+
+    def test_widget_state_and_response_are_chat_scoped(self):
+        api = Fake()
+        b = Bot(api, self.store, [])
+        b.handle(msg("/widget"))
+        w = {"widget_query":{"id":"w1","from":{"id":7},"chat":{"id":7,"type":"private"},
+                             "message_id":1,"type":{"type":"data"},"data":"save"}}
+        b.handle(w)
+        self.assertEqual([m for m,_ in api.calls], ["sendWidget", "answerWidgetQuery", "editMessageWidgetData"])
+        state = json.loads(api.calls[-1][1]["chat_data"])
+        self.assertEqual(state["status"],"saved")
+        w["widget_query"]["from"]["id"] = 17
+        b.handle(w)
+        self.assertEqual(api.calls[-1][0],"answerWidgetQuery")
+        self.assertIn("not available", api.calls[-1][1]["data"])
+        self.assertLessEqual(len(zlib.compress(WIDGET.encode(),9)),4096)
+
+    def test_widget_failure_falls_back_to_rich(self):
+        api = Fake({"sendWidget":[404]})
+        Bot(api, self.store, []).handle(msg("/widget"))
+        self.assertEqual([m for m,_ in api.calls], ["sendWidget","sendRichMessage"])
+
+    def test_timeout_never_sends_duplicate_with_fallback(self):
+        api = Fake({"sendRichMessage":[0]})
+        with self.assertRaises(ApiError):
+            Bot(api, self.store, []).handle(msg("/demo"))
+        self.assertEqual(len(api.calls), 1)
+
+    def test_allowed_users(self):
+        api = Fake()
+        Bot(api, self.store, [], {8}).handle(msg("/demo"))
+        self.assertEqual(api.calls, [])
+
+    def test_only_current_entries_saved_privately_and_escape(self):
+        api = Fake()
+        live = Opportunity("x", "<Developer>", "A & B", "Tech role", "https://example.com/job")
+        old = Opportunity("old", "Expired", "Other", "Old", "https://example.com/old", "2000-01-01T10:00:00+05:30")
+        b = Bot(api, self.store, [old, live])
+        b.handle(msg("/radar", chat=-1, kind="group"))
+        self.assertEqual(api.sent, 1)
+        b.handle(callback("save", chat=-1))
+        b.handle(msg("/saved"))
+        self.assertIn(live.source, api.calls[-1][1]["text"])
+        self.assertIn("&lt;Developer&gt;", plain(live,"new")["text"])
+        self.assertNotIn("Expired", json.dumps(api.calls))
+
+    def test_poll_checkpoint_survives_restart(self):
+        class Poll(Fake):
+            def call(self, method, **kwargs):
+                if method == "getUpdates":
+                    self.calls.append((method,kwargs))
+                    return [{"update_id": 41, **msg("/demo")}] if kwargs["offset"] == 0 else []
+                return super().call(method, **kwargs)
+        with tempfile.TemporaryDirectory() as d:
+            db = str(Path(d)/"store.db")
+            api = Poll()
+            for _ in range(2):
+                store = Store(db)
+                with closing(store.db):
+                    Bot(api, store, []).poll(once=True)
+            self.assertEqual(api.sent, 1)
+            self.assertEqual(api.calls[-1][1]["offset"], 42)
+
+    def test_catalog_rejects_duplicates_credentials_and_naive_time(self):
+        good = dict(id="one", title="One", organizer="Org", summary="Text",
+                    source="https://example.com/listing", deadline="2030-01-02T16:00:00+05:30")
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "catalog.json"
+            for rows in ([good,good], [{**good,"source":"https://foo@host.test"}],
+                         [{**good,"deadline":"2030-01-02T16:00:00"}]):
+                path.write_text(json.dumps(rows))
+                with self.assertRaises(ValueError):
+                    load_catalog(path)
+            path.write_text(json.dumps([good]))
+            self.assertTrue(load_catalog(path)[0].live(datetime.now(timezone.utc)))
+
+    def test_http_mock_round_trip(self):
+        history = []
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, *_):
+                pass
+            def do_POST(self):
+                payload = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                history.append((self.path, payload))
+                result = [{"update_id":1, **msg("/demo")}] if self.path.endswith("getUpdates") else {"message_id":99}
+                body = json.dumps({"ok":True, "result":result}).encode()
+                self.send_response(200)
+                self.send_header("Content-Length",str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+        with ThreadingHTTPServer(("127.0.0.1",0),Handler) as server:
+            thread = threading.Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            try:
+                api = Telegram("100:mock-test-token",base_url=f"http://127.0.0.1:{server.server_port}")
+                Bot(api,self.store,[]).poll(once=True)
+            finally:
+                server.shutdown()
+                thread.join()
+        self.assertEqual([p.rsplit("/",1)[1] for p,_ in history], ["getUpdates","sendRichMessage"])
+        self.assertEqual(history[1][1]["rich_message"]["blocks"][0]["size"],2)
+        self.assertEqual(self.store.get_offset(),2)
+
+
+if __name__ == "__main__":
+    unittest.main()
