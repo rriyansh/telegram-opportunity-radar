@@ -9,37 +9,19 @@ A Python Telegram bot for curated internship and project listings. Each opportun
 
 ## Try it
 
-Requires Python 3.11 or newer. There are no third-party Python dependencies.
+Requires Python 3.11 or newer. No third-party dependencies. For the real Telegram bot:
 
 ```bash
-./run.sh --preview --language hi
-python3 -m unittest discover -s tests -v
+git clone https://github.com/rriyansh/telegram-opportunity-radar.git
+cd telegram-opportunity-radar
+./run.sh --prompt-token
 ```
 
-The preview emits the actual Rich Message payload, the inline-keyboard fallback and the initial widget state. It uses a clearly labeled demo, makes no network calls and needs no bot token.
+At `Enter your Telegram bot token (hidden):`, paste a fresh token from [@BotFather](https://t.me/BotFather) and press Enter. The terminal does not show what you paste. The token is not saved to a file, passed in the process arguments or added to shell history. Keep the terminal open, then send your bot `/start` and `/demo` in Telegram. Send `/widget` for the interactive flowchart.
 
-## Interactive browser demo (no token)
+Already cloned? Run `git pull --ff-only && ./run.sh --prompt-token` from the repository. Plain `./run.sh` uses a configured environment token first, or prompts if no token is set in an interactive Terminal. On a server set `TELEGRAM_BOT_TOKEN` as a runtime secret and use `./run.sh --no-prompt`. Rotate any token previously exposed in chat or logs.
 
-```bash
-python3 -m radar.preview
-```
-
-Open [http://127.0.0.1:8768](http://127.0.0.1:8768/) and tap **Details → Save** or switch the language. The browser renders the same widget code sent to Telegram and calls the real Python workflow via an in-memory Telegram adapter. No Telegram traffic is sent, and demo state disappears when you stop the server. This helper listens only on loopback and is not a public web deployment.
-
-## Run in Telegram
-
-1. Create your bot in [@BotFather](https://t.me/BotFather).
-2. Run `cp .env.example .env`. Set `TELEGRAM_BOT_TOKEN` in that ignored file. For a private pilot, set `RADAR_ALLOWED_USERS` to your numeric Telegram user ID or a comma-separated list.
-3. Start the single long-polling process:
-
-   ```bash
-   ./run.sh --check    # Checks BotFather token and webhook state; does not send.
-   ./run.sh            # Starts polling.
-   ```
-
-4. Open the bot's private chat and send `/lang`, then `/demo` and `/widget`.
-
-Already cloned? Run `git pull --ff-only && ./run.sh` from the repository.
+Optional check without starting the bot: `./run.sh --check --prompt-token`. The browser preview (`python3 -m radar.preview`) is for development only and not needed for Telegram.
 
 | Command | Result |
 |---|---|

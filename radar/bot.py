@@ -5,6 +5,7 @@ import argparse
 from contextlib import closing
 from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
+from getpass import GetPassWarning, getpass
 from html import escape
 from http.client import HTTPException
 import json
@@ -14,10 +15,12 @@ from pathlib import Path
 import re
 import signal
 import sqlite3
+import sys
 import time
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
+import warnings
 import zlib
 
 from .i18n import LANGUAGES, LANGUAGE_NAMES, auto_language, tr
@@ -426,6 +429,24 @@ class Bot:
             delay = 1
 
 
+def resolve_token(*, force_prompt: bool = False, prompt_allowed: bool = True) -> str:
+    """Read a token without echo or writeback; never read it from a pipe."""
+    configured = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
+    if configured and not force_prompt:
+        return configured
+    if not prompt_allowed or not sys.stdin.isatty() or not sys.stderr.isatty():
+        raise ValueError("Set TELEGRAM_BOT_TOKEN for unattended use, or run ./run.sh in a terminal.")
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", GetPassWarning)
+            value = getpass("Enter your Telegram bot token (hidden): ").strip()
+    except (EOFError, GetPassWarning):
+        raise ValueError("Could not read the token without echo. Use a private terminal or a runtime secret.") from None
+    if not value:
+        raise ValueError("No bot token was entered.")
+    return value
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--catalog", type=Path, default=Path("opportunities.json"))
@@ -433,6 +454,9 @@ def main():
     p.add_argument("--language", choices=LANGUAGES, default=os.environ.get("RADAR_DEFAULT_LANGUAGE", "en"),
                    help="Default locale; with --preview it selects the preview language.")
     p.add_argument("--preview", action="store_true", help="Emit demo API payloads; no token or network.")
+    mode = p.add_mutually_exclusive_group()
+    mode.add_argument("--prompt-token", action="store_true", help="Prompt securely even if a token is configured.")
+    mode.add_argument("--no-prompt", action="store_true", help="Require an environment token; never prompt.")
     p.add_argument("--check", action="store_true", help="Verify bot identity and polling readiness without sending messages.")
     p.add_argument("--once", action="store_true", help="Process one poll, then exit.")
     args = p.parse_args()
@@ -444,13 +468,15 @@ def main():
         print(json.dumps({"rich_message":rich(DEMO,"new",args.language), "fallback":plain(DEMO,"new",locale=args.language),
                           "widget_state":json.loads(widget_state(DEMO,"new",locale=args.language))}, ensure_ascii=False, indent=2))
         return
-    token = os.environ.get("TELEGRAM_BOT_TOKEN", "")
     try:
+        token = resolve_token(force_prompt=args.prompt_token, prompt_allowed=not args.no_prompt)
         catalog = load_catalog(args.catalog)
         users = {int(value) for value in os.environ.get("RADAR_ALLOWED_USERS", "").split(",") if value.strip()}
         if any(uid <= 0 for uid in users):
             raise ValueError("RADAR_ALLOWED_USERS must use positive Telegram user IDs.")
         api = Telegram(token)
+    except KeyboardInterrupt:
+        p.exit(130, "\nStartup cancelled.\n")
     except (ValueError, TypeError, OSError) as exc:
         p.error(str(exc))
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
