@@ -18,6 +18,14 @@ python3 -m unittest discover -s tests -v
 
 The preview emits the actual Rich Message payload, the inline-keyboard fallback and the initial widget state. It uses a clearly labeled demo, makes no network calls and needs no bot token.
 
+## Interactive browser demo (no token)
+
+```bash
+python3 -m radar.preview
+```
+
+Open [http://127.0.0.1:8768](http://127.0.0.1:8768/) and tap **Details → Save** or switch the language. The browser renders the same widget code sent to Telegram and calls the real Python workflow via an in-memory Telegram adapter. No Telegram traffic is sent, and demo state disappears when you stop the server. This helper listens only on loopback and is not a public web deployment.
+
 ## Run in Telegram
 
 1. Create your bot in [@BotFather](https://t.me/BotFather).

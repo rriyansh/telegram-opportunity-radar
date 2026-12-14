@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Opportunity Radar · Workflow Lab</title>
+<style>
+:root{color-scheme:dark;font-family:system-ui,sans-serif;background:#101826;color:#f1f5fb}*{box-sizing:border-box}
+body{margin:0;padding:clamp(14px,5vw,55px)}main{max-width:720px;margin:0 auto}
+.eyebrow{font:12px ui-monospace,monospace;letter-spacing:.13em;color:#a2c2f7;text-transform:uppercase}
+h1{font-size:clamp(28px,5vw,46px);letter-spacing:-.04em;margin:.35em 0 .1em}
+p{line-height:1.55;color:#b5c5da}.controls{display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin:22px 0}
+select,.controls button{padding:9px 12px;min-height:44px;background:#1e3045;color:#f1f5fb;border:1px solid #385471;border-radius:9px}
+section{background:#152236;border:1px solid #2c4260;border-radius:18px;padding:14px}
+.note{font-size:12px;margin:0 0 10px;color:#a2c2f7}iframe{width:100%;height:233px;border:0;background:#1b2c42;border-radius:14px}
+pre{margin:10px 0 0;white-space:pre-wrap;color:#c9dcf7;font-size:12px}a{color:#a2c2f7}
+</style>
+<main>
+  <div class="eyebrow">Telegram Opportunity Radar / Workflow Lab</div>
+  <h1>Try the flowchart.</h1>
+  <p>This page runs the bot's real Python handlers and draws its Telegram widget. The Telegram connection is simulated: no real bot, token, or messages.</p>
+  <div class="controls"><label for="language">Reply language</label><select id="language"></select><button id="reset">Reset card</button></div>
+  <section aria-label="Interactive bot message">
+    <p class="note">PRIVATE CHAT SIMULATION · SAMPLE LISTING</p>
+    <iframe id="card" title="Opportunity workflow widget" src="/widget"></iframe>
+    <pre id="log" role="status">Waiting for the local bot…</pre>
+  </section>
+  <p><a href="https://github.com/rriyansh/telegram-opportunity-radar/blob/main/radar/bot.py">Bot source</a> · <a href="https://github.com/rriyansh/telegram-opportunity-radar/blob/main/radar/preview.py">Preview server source</a></p>
+</main>
+<script>
+const cfg = __PREVIEW_CONFIG__;
+const locale = document.querySelector('#language');
+const card = document.querySelector('#card');
+const log = document.querySelector('#log');
+const reset = document.querySelector('#reset');
+for (const [key,label] of Object.entries(cfg.languages)) locale.add(new Option(label,key,key===cfg.locale,key===cfg.locale));
+let busy = false;
+async function newCard() {
+  if (busy) return;
+  busy = true; locale.disabled = true; reset.disabled = true;
+  try {
+    const r = await fetch('/api/reset',{method:'POST',headers:{'Content-Type':'application/json','X-Radar-Preview':cfg.csrf},body:JSON.stringify({locale:locale.value})});
+    if (!r.ok) throw Error('Could not reset preview');
+    card.src = '/widget'; log.textContent = 'Reloading local bot message…';
+  } catch { log.textContent = 'Could not reach the preview backend.'; }
+  finally { busy = false; locale.disabled = false; reset.disabled = false; }
+}
+locale.addEventListener('change',newCard);
+reset.addEventListener('click',newCard);
+window.addEventListener('message', e => {
+  if (e.origin!==location.origin || e.source!==card.contentWindow) return;
+  if (e.data.radar==='ready') log.textContent='Python backend ready  ·  state: '+e.data.state;
+  if (e.data.radar==='update') log.textContent='Python handled '+e.data.action+'  →  state: '+e.data.state+'  ·  same message';
+});
+</script>
+</html>
