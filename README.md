@@ -9,7 +9,7 @@ A Python Telegram bot for curated internship and project listings. Each opportun
 
 ## Try it
 
-Requires Python 3.11 or newer. No third-party dependencies. For the real Telegram bot:
+Requires Python 3.11 or newer. Radar and profile/video commands use the standard library. QR generation uses the optional dependencies below. For the real Telegram bot:
 
 ```bash
 git clone https://github.com/rriyansh/telegram-opportunity-radar.git
@@ -35,6 +35,26 @@ Optional check without starting the bot: `./run.sh --check --prompt-token`. The 
 If Telegram rejects Rich Messages, the bot tries a regular inline keyboard with colored buttons, then the same keyboard without styles. It does not switch formats after an ambiguous network error, which could duplicate a message. The flowchart itself uses lightweight, sandboxed HTML/SVG and redraws when the bot writes new state. No Mini App hosting is needed.
 
 If polling shows `code 0`, the line after it gives a DNS, TLS, timeout, or response-format hint. Run `./run.sh --check --prompt-token` to check the connection without sending a message. Never include your token in a bug report.
+
+## Media tools in Telegram
+
+Send `/tools` in a private chat with the bot.
+
+| Command | Result |
+|---|---|
+| `/qr https://example.com` | QR PNG for text or a link. The payload is rendered locally in memory; the image is sent to that Telegram chat. |
+| `/video <direct MP4 URL>` | Telegram fetches a public MP4 from `video.twimg.com` or `v.redd.it`. Use only videos you are authorized to save. A Reddit DASH video may not include audio. |
+| `/profile @username` | Buttons open possible X, Reddit and Instagram profiles. No account or identity verification is implied. |
+
+Social post pages, story harvesting, private accounts, cookies, and arbitrary download URLs are not supported. The bot doesn't open the provided media URL on your machine; Telegram fetches it subject to its own limits.
+
+Enable QR on your Mac:
+
+```bash
+python3 -m venv .venv
+.venv/bin/python -m pip install -r requirements-media.txt
+PYTHON_BIN="$PWD/.venv/bin/python" ./run.sh --prompt-token
+```
 
 ## What replies look like
 

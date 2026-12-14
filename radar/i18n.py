@@ -15,7 +15,7 @@ STRINGS = {
         "usage": "Use /lang en, /lang hi, or /lang hinglish.",
         "unavailable": "This card is unavailable or belongs to another user.",
         "retry": "Could not update. Tap again to retry.",
-        "help": "Opportunity Radar\n/radar – Browse current listings\n/demo – Try a message card\n/widget – Open an interactive flowchart\n/saved – View your saved list\n/lang – Change language",
+        "help": "Opportunity Radar\n/radar – Browse current listings\n/demo – Try a message card\n/widget – Open an interactive flowchart\n/saved – View your saved list\n/lang – Change language\n/tools – QR, video & public profiles",
     },
     "hi": {
         "new": "समीक्षा के लिए तैयार", "reviewed": "विवरण देख लिया", "saved": "सेव हो गया", "skipped": "छोड़ दिया",
@@ -30,7 +30,7 @@ STRINGS = {
         "usage": "/lang en, /lang hi या /lang hinglish लिखें।",
         "unavailable": "यह कार्ड उपलब्ध नहीं है या किसी और का है।",
         "retry": "अपडेट नहीं हुआ। फिर से दबाएँ।",
-        "help": "Opportunity Radar\n/radar – खुले अवसर देखें\n/demo – मैसेज का नमूना\n/widget – इंटरैक्टिव फ़्लोचार्ट\n/saved – सेव किए अवसर\n/lang – भाषा बदलें",
+        "help": "Opportunity Radar\n/radar – खुले अवसर देखें\n/demo – मैसेज का नमूना\n/widget – इंटरैक्टिव फ़्लोचार्ट\n/saved – सेव किए अवसर\n/lang – भाषा बदलें\n/tools – QR, video & public profiles",
     },
     "hinglish": {
         "new": "Review ke liye ready", "reviewed": "Details dekh li", "saved": "Save ho gaya", "skipped": "Skip kar diya",
@@ -45,7 +45,7 @@ STRINGS = {
         "usage": "/lang en, /lang hi ya /lang hinglish bhejo.",
         "unavailable": "Yeh card available nahi hai ya kisi aur ka hai.",
         "retry": "Update nahi hua. Dobara tap karo.",
-        "help": "Opportunity Radar\n/radar – Current listings dekho\n/demo – Sample card try karo\n/widget – Interactive flowchart\n/saved – Apni saved list\n/lang – Language change karo",
+        "help": "Opportunity Radar\n/radar – Current listings dekho\n/demo – Sample card try karo\n/widget – Interactive flowchart\n/saved – Apni saved list\n/lang – Language change karo\n/tools – QR, video & public profiles",
     },
 }
 

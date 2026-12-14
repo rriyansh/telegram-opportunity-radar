@@ -13,6 +13,7 @@ import logging
 import os
 from pathlib import Path
 import re
+import secrets
 import signal
 import socket
 import sqlite3
@@ -25,6 +26,7 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 import warnings
 import zlib
 
+from .media import MediaError, media_text, profile_links, qr_png, video_url
 from .i18n import LANGUAGES, LANGUAGE_NAMES, auto_language, tr
 
 LOG = logging.getLogger("radar")
@@ -73,6 +75,21 @@ class Telegram:
             self.endpoint + method, json.dumps(params, ensure_ascii=False).encode(),
             {"Content-Type": "application/json"}, method="POST",
         )
+        return self._request(method, request)
+
+    def send_qr(self, chat_id: int, png: bytes):
+        boundary = secrets.token_hex(24)
+        body = (
+            f"--{boundary}\r\nContent-Disposition: form-data; name=\"chat_id\"\r\n\r\n"
+            f"{chat_id:d}\r\n--{boundary}\r\n"
+            'Content-Disposition: form-data; name="photo"; filename="qr.png"\r\n'
+            "Content-Type: image/png\r\n\r\n"
+        ).encode("ascii") + png + f"\r\n--{boundary}--\r\n".encode("ascii")
+        request = Request(self.endpoint + "sendPhoto", body,
+                          {"Content-Type": f"multipart/form-data; boundary={boundary}"}, method="POST")
+        return self._request("sendPhoto", request)
+
+    def _request(self, method: str, request: Request):
         try:
             with self.opener.open(request, timeout=35) as response:
                 result = json.load(response)
@@ -336,7 +353,33 @@ class Bot:
         command = command.split("@", 1)[0]
         thread = message.get("message_thread_id") if message.get("is_topic_message") else None
         target = {"chat_id":chat["id"], **({"message_thread_id":thread} if thread else {})}
-        if command == "/lang":
+        if command in ("/tools", "/qr", "/video", "/profile"):
+            if chat["type"] != "private" or chat["id"] != user:
+                self.api.call("sendMessage", **target, text=tr(locale, "private"))
+                return
+            argument = parts[0].strip() if parts else ""
+            try:
+                if command == "/qr":
+                    png = qr_png(argument)
+                    self.api.send_qr(chat["id"], png)
+                elif command == "/video":
+                    url = video_url(argument)
+                    try:
+                        self.api.call("sendVideo", **target, video=url, supports_streaming=True)
+                    except ApiError as error:
+                        if error.code not in (400, 413):
+                            raise
+                        self.api.call("sendMessage", **target, text=media_text(locale, "video_refused"))
+                elif command == "/profile":
+                    markup = {"inline_keyboard": [[{"text": label, "url": url}]
+                                                  for label, url in profile_links(argument)]}
+                    self.api.call("sendMessage", **target, text=media_text(locale, "profiles"),
+                                  reply_markup=markup)
+                else:
+                    self.api.call("sendMessage", **target, text=media_text(locale, "tools"))
+            except MediaError as error:
+                self.api.call("sendMessage", **target, text=media_text(locale, str(error)))
+        elif command == "/lang":
             if chat["type"] != "private":
                 self.api.call("sendMessage", **target, text=tr(locale, "private"))
                 return
