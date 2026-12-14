@@ -1,4 +1,5 @@
 """Private-chat utilities. The bot never fetches user-supplied URLs itself."""
+from html import escape
 from io import BytesIO
 import re
 from urllib.parse import urlsplit, urlunsplit
@@ -6,9 +7,9 @@ from urllib.parse import urlsplit, urlunsplit
 
 MESSAGES = {
     "headline": (
-        "Media Desk\n\nChoose a tool below, paste a public X or Reddit MP4 link, or send @username.\n\nFor your opportunity list, use /radar.",
-        "मीडिया डेस्क\n\nनीचे टूल चुनो, X या Reddit का public MP4 लिंक पेस्ट करो, या @username भेजो।\n\nखुले अवसर देखने के लिए /radar।",
-        "Media Desk\n\nNeeche tool chuno, X ya Reddit ka public MP4 link paste karo, ya @username bhejo.\n\nCurrent listings dekho: /radar.",
+        "QR & Video Toolbox\n\nChoose a tool below, paste a public X or Reddit MP4 link, or send @username.\n\nFor your opportunity list, use /radar.",
+        "QR और वीडियो टूलबॉक्स\n\nनीचे टूल चुनो, X या Reddit का public MP4 लिंक पेस्ट करो, या @username भेजो।\n\nखुले अवसर देखने के लिए /radar।",
+        "QR & Video Toolbox\n\nNeeche tool chuno, X ya Reddit ka public MP4 link paste karo, ya @username bhejo.\n\nCurrent listings dekho: /radar.",
     ),
     "label_qr": ("Make a QR code", "QR बनाओ", "QR banao"),
     "label_video": ("Send a video", "वीडियो भेजो", "Video bhejo"),
@@ -140,7 +141,9 @@ def profile_links(raw: str) -> list[tuple[str, str]]:
 
 def menu(locale: str) -> dict:
     return {
-        "text": media_text(locale, "headline"),
+        "text": "<b>" + escape(media_text(locale, "headline").split("\n", 1)[0]) + "</b>" +
+                escape("\n" + media_text(locale, "headline").split("\n", 1)[1]),
+        "parse_mode": "HTML",
         "reply_markup": {"inline_keyboard": [
             [{"text": media_text(locale, "label_" + tool), "callback_data": "home:" + tool}]
             for tool in ("video", "qr", "profile")

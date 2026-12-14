@@ -33,9 +33,22 @@ class UpgradeTests(unittest.TestCase):
     def test_token_in_child_environment_not_command(self):
         with patch("watch.subprocess.Popen") as popen:
             watch.start("token-placeholder")
-        self.assertEqual(popen.call_args.args[0], [sys.executable, "-m", "radar.bot", "--no-prompt"])
+        self.assertEqual(popen.call_args.args[0], [str(watch.ROOT / "run.sh"), "--no-prompt"])
         self.assertEqual(popen.call_args.kwargs["env"]["TELEGRAM_BOT_TOKEN"], "token-placeholder")
         self.assertNotEqual(os.environ.get("TELEGRAM_BOT_TOKEN"), "token-placeholder")
+
+    def test_watcher_launch_loads_allowlist_without_replacing_prompted_token(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root/"run.sh").write_bytes((watch.ROOT/"run.sh").read_bytes())
+            (root/".env").write_text("RADAR_ALLOWED_USERS=42\nTELEGRAM_BOT_TOKEN=stale-placeholder\nPYTHON_BIN=false\n")
+            executable = root/"probe"
+            executable.write_text('#!/bin/sh\nprintf "%s:%s" "$RADAR_ALLOWED_USERS" "$TELEGRAM_BOT_TOKEN"\n')
+            executable.chmod(0o755)
+            env = {**os.environ, "RADAR_WATCH_LAUNCH": "1", "PYTHON_BIN": str(executable),
+                   "TELEGRAM_BOT_TOKEN": "fresh-placeholder"}
+            result = subprocess.check_output(["sh", str(root/"run.sh"), "--no-prompt"], env=env, text=True)
+            self.assertEqual(result, "42:fresh-placeholder")
 
     def test_real_fast_forward_and_local_edits_guard(self):
         with tempfile.TemporaryDirectory() as tmp:

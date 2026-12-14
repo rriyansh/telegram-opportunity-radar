@@ -1,6 +1,6 @@
-# Opportunity Radar
+# QR & Video Toolbox for Telegram
 
-A Python Telegram bot for curated internship and project listings. Each opportunity gets a small decision card instead of a pile of chat messages.
+A Python Telegram bot for QR code generation, public direct X/Reddit MP4 links, and social-profile shortcuts. Use [@PowerToolRobot](https://t.me/PowerToolRobot) or run your own copy. Curated opportunity cards remain available through `/radar`.
 
 ```text
 [ Review ] ───→ [ Decide ] ───→ [ Follow up ]
@@ -56,9 +56,13 @@ python3 -m venv .venv
 PYTHON_BIN="$PWD/.venv/bin/python" ./run.sh --prompt-token
 ```
 
+### Publish the Telegram bot profile
+
+The profile setup applies the display name, an original toolbox avatar, descriptions, and Telegram's command menu. It keeps the existing @handle. Run `.venv/bin/python watch.py --publish-profile PowerToolRobot` to publish once and start the watcher, or `.venv/bin/python -m radar.profile --expect PowerToolRobot` to update the profile without starting a poller. For your own fork, substitute the expected username. The tool checks the token's bot identity before sending any write requests.
+
 ### Keep the running bot on main
 
-After installing the media requirements, run `.venv/bin/python watch.py` from a clean `main` checkout of the official repo. This is opt-in: the watcher fetches official `main` every 30 seconds, fast-forwards only, installs changed media requirements, and restarts the bot when it picks up a new commit. It refuses to overwrite tracked edits or divergent history. The token is prompted once and passed through the bot process environment, not put in a command or written to disk. Keep the terminal open; stop with Ctrl+C. For config other than the token, export environment variables before running the watcher.
+After installing the media requirements, run `.venv/bin/python watch.py` from a clean `main` checkout of the official repo. This is opt-in: the watcher fetches official `main` every 30 seconds, fast-forwards only, installs changed media requirements, and restarts the bot when it picks up a new commit. It refuses to overwrite tracked edits or divergent history. The token is prompted once and passed through the bot process environment, not put in a command or written to disk. Keep the terminal open; stop with Ctrl+C. Other bot configuration, including the private tester allowlist, is still loaded from your local .env.
 
 QR PNGs use dark violet-to-blue modules on a white quiet zone, rendered locally.
 

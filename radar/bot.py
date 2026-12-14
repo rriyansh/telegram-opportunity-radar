@@ -79,16 +79,23 @@ class Telegram:
         return self._request(method, request)
 
     def send_qr(self, chat_id: int, png: bytes):
+        return self.upload_png("sendPhoto", "photo", "qr.png", png, {"chat_id": f"{chat_id:d}"})
+
+    def upload_png(self, method: str, field: str, filename: str, png: bytes, fields: dict):
+        # Callers supply only fixed field names, file names and bot-owned payloads.
         boundary = secrets.token_hex(24)
-        body = (
-            f"--{boundary}\r\nContent-Disposition: form-data; name=\"chat_id\"\r\n\r\n"
-            f"{chat_id:d}\r\n--{boundary}\r\n"
-            'Content-Disposition: form-data; name="photo"; filename="qr.png"\r\n'
-            "Content-Type: image/png\r\n\r\n"
-        ).encode("ascii") + png + f"\r\n--{boundary}--\r\n".encode("ascii")
-        request = Request(self.endpoint + "sendPhoto", body,
+        parts = [
+            (f"--{boundary}\r\nContent-Disposition: form-data; name=\"{key}\"\r\n\r\n"
+             f"{value}\r\n").encode("utf-8") for key, value in fields.items()
+        ]
+        parts.extend([
+            (f"--{boundary}\r\nContent-Disposition: form-data; name=\"{field}\"; "
+             f"filename=\"{filename}\"\r\nContent-Type: image/png\r\n\r\n").encode("ascii"),
+            png, f"\r\n--{boundary}--\r\n".encode("ascii"),
+        ])
+        request = Request(self.endpoint + method, b"".join(parts),
                           {"Content-Type": f"multipart/form-data; boundary={boundary}"}, method="POST")
-        return self._request("sendPhoto", request)
+        return self._request(method, request)
 
     def _request(self, method: str, request: Request):
         try:

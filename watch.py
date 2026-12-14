@@ -1,13 +1,15 @@
 """Opt-in watcher for the official repository's main branch. No token on disk."""
 from __future__ import annotations
 
+import argparse
 import os
 from pathlib import Path
 import subprocess
 import sys
 import time
 
-from radar.bot import resolve_token
+from radar.bot import ApiError, Telegram, resolve_token
+from radar.profile import publish
 
 
 ROOT = Path(__file__).resolve().parent
@@ -54,13 +56,21 @@ def stop(proc: subprocess.Popen | None):
 def start(token: str) -> subprocess.Popen:
     env = os.environ.copy()
     env["TELEGRAM_BOT_TOKEN"] = token
-    return subprocess.Popen([sys.executable, "-m", "radar.bot", "--no-prompt"], cwd=ROOT, env=env)
+    env["RADAR_WATCH_LAUNCH"] = "1"
+    env["PYTHON_BIN"] = sys.executable
+    return subprocess.Popen([str(ROOT / "run.sh"), "--no-prompt"], cwd=ROOT, env=env)
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--publish-profile', metavar='BOT_USERNAME', help='Apply branding once, before starting.')
+    args = parser.parse_args()
     child = None
     try:
         token = resolve_token(force_prompt=True)
+        if args.publish_profile:
+            username = publish(Telegram(token), args.publish_profile)
+            print(f'Profile published for @{username}.')
         current = git("rev-parse", "HEAD")
         requirements = (ROOT / "requirements-media.txt").read_bytes()
         child = start(token)
@@ -86,8 +96,8 @@ def main():
                 print(f"Update skipped: {detail}", file=sys.stderr, flush=True)
     except KeyboardInterrupt:
         return
-    except (UpdateBlocked, ValueError, OSError, subprocess.SubprocessError) as exc:
-        detail = str(exc) if isinstance(exc, (UpdateBlocked, ValueError)) else type(exc).__name__
+    except (UpdateBlocked, ValueError, ApiError, ImportError, OSError, subprocess.SubprocessError) as exc:
+        detail = str(exc) if isinstance(exc, (UpdateBlocked, ValueError, ApiError, ImportError)) else type(exc).__name__
         print(detail, file=sys.stderr)
         raise SystemExit(1) from None
     finally:
