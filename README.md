@@ -87,7 +87,7 @@ Example after `/lang hi` and `/demo`:
 
 Tap **सेव करें** and the same card shows **सेव हो गया**. Tap **Details** to see the decision step. To see another language without a token, run `./run.sh --preview --language hinglish`.
 
-Choose one mode per launch: `--preview` prints demo payloads without Telegram access, `--check` checks the configured bot without sending a message, and `--once` processes one poll and exits. Combining these modes is a usage error (exit 2).
+Choose one mode per launch: `--preview` prints demo payloads without Telegram access, `--check` checks the configured bot without sending a message, `--once` processes one poll and exits, and `--validate-catalog` checks the catalog offline. Combining these modes is a usage error (exit 2).
 
 ## Feed real opportunities
 
@@ -102,7 +102,16 @@ Copy `opportunities.example.json` to `opportunities.json`. Add entries with the 
 | `source` | HTTPS link to the organizer's official listing. |
 | `deadline` | ISO 8601 including the timezone, or empty if you could not verify it. |
 
-Restart the bot after editing the catalog. Pass `--catalog path/to/catalog.json` to use another file.
+Validate edits before restarting the bot:
+
+```sh
+./run.sh --validate-catalog --catalog opportunities.json
+```
+
+This uses the same parser and deadline filter as the bot, reports current and expired counts,
+and exits 2 for a missing or malformed file. It does not need a Telegram token, open the
+database, contact the network, or verify the linked listings. Restart the bot after validation
+to load the changes.
 
 ## How it works
 

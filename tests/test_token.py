@@ -1,7 +1,10 @@
 from contextlib import redirect_stderr, redirect_stdout
 from getpass import GetPassWarning
 import io
+import json
 import os
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from itertools import combinations
 import unittest
 from unittest.mock import patch
@@ -50,7 +53,7 @@ class TokenTests(unittest.TestCase):
 
     @patch("radar.bot.resolve_token")
     def test_operation_flags_conflict_before_token_or_network_access(self, token):
-        for first, second in combinations(("--preview", "--check", "--once"), 2):
+        for first, second in combinations(("--preview", "--check", "--once", "--validate-catalog"), 2):
             with self.subTest(first=first, second=second), patch(
                 "radar.bot.sys.argv", ["radar.bot", first, second],
             ), redirect_stderr(io.StringIO()) as stderr:
@@ -59,3 +62,40 @@ class TokenTests(unittest.TestCase):
                 self.assertEqual(caught.exception.code, 2)
                 self.assertIn("not allowed with argument", stderr.getvalue())
         token.assert_not_called()
+
+    @patch("radar.bot.Telegram")
+    @patch("radar.bot.resolve_token")
+    def test_catalog_validation_never_needs_telegram_or_a_token(self, token, telegram):
+        row = {
+            "id": "opening", "title": "Opening", "organizer": "Org", "summary": "Description",
+            "source": "https://example.com/opening",
+        }
+        with TemporaryDirectory() as temp:
+            path = Path(temp) / "catalog.json"
+            cases = (
+                (None, 2, "Catalog file is missing"),
+                ("{invalid JSON", 2, "Expecting property name"),
+                (json.dumps([row, row]), 2, "unique lowercase slugs"),
+                ("[]", 0, "Catalog valid: 0 entries, 0 current, 0 expired."),
+                (json.dumps([row, {**row, "id": "closed", "deadline": "2000-01-01T00:00:00Z"}]),
+                 0, "Catalog valid: 2 entries, 1 current, 1 expired."),
+            )
+            for content, code, message in cases:
+                with self.subTest(code=code, content=content):
+                    if content is not None:
+                        path.write_text(content, encoding="utf-8")
+                    argv = ["radar.bot", "--validate-catalog", "--catalog", str(path), "--prompt-token"]
+                    with patch("radar.bot.sys.argv", argv), redirect_stdout(io.StringIO()) as stdout, \
+                            redirect_stderr(io.StringIO()) as stderr:
+                        if code:
+                            with self.assertRaises(SystemExit) as caught:
+                                main()
+                            self.assertEqual(caught.exception.code, code)
+                            self.assertIn(message, stderr.getvalue())
+                            self.assertEqual(stdout.getvalue(), "")
+                        else:
+                            main()
+                            self.assertEqual(stdout.getvalue().strip(), message)
+                            self.assertEqual(stderr.getvalue(), "")
+        token.assert_not_called()
+        telegram.assert_not_called()

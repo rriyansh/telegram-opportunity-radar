@@ -136,10 +136,14 @@ class Opportunity:
         return not self.demo and (deadline is None or deadline > now)
 
 
-def load_catalog(path: Path) -> list[Opportunity]:
-    if not path.exists():
+def load_catalog(path: Path, *, require_file: bool = False) -> list[Opportunity]:
+    try:
+        raw = path.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        if require_file:
+            raise ValueError(f"Catalog file is missing: {path}") from None
         return []
-    catalog = json.loads(path.read_text(encoding="utf-8"))
+    catalog = json.loads(raw)
     if not isinstance(catalog, list) or len(catalog) > 250:
         raise ValueError("Catalog must be an array of up to 250 entries.")
     seen = set()
@@ -572,6 +576,8 @@ def main():
     mode.add_argument("--no-prompt", action="store_true", help="Require an environment token; never prompt.")
     operation.add_argument("--check", action="store_true", help="Verify bot identity and polling readiness without sending messages.")
     operation.add_argument("--once", action="store_true", help="Process one poll, then exit.")
+    operation.add_argument("--validate-catalog", action="store_true",
+                           help="Check the catalog locally without a token or network.")
     args = p.parse_args()
     if len(WIDGET.encode()) > 32768 or len(zlib.compress(WIDGET.encode(), level=9)) > 4096:
         p.error("Widget exceeds Telegram limits.")
@@ -582,6 +588,13 @@ def main():
                           "widget_state":json.loads(widget_state(DEMO,"new",locale=args.language))}, ensure_ascii=False, indent=2))
         return
     try:
+        if args.validate_catalog:
+            catalog = load_catalog(args.catalog, require_file=True)
+            now = datetime.now(timezone.utc)
+            current = sum(entry.live(now) for entry in catalog)
+            print(f"Catalog valid: {len(catalog)} entries, {current} current, "
+                  f"{len(catalog) - current} expired.")
+            return
         token = resolve_token(force_prompt=args.prompt_token, prompt_allowed=not args.no_prompt)
         catalog = load_catalog(args.catalog)
         users = {int(value) for value in os.environ.get("RADAR_ALLOWED_USERS", "").split(",") if value.strip()}
