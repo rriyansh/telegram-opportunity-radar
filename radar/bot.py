@@ -157,8 +157,15 @@ def load_catalog(path: Path) -> list[Opportunity]:
         if (url.scheme != "https" or not url.hostname or url.username or url.password or
                 any(c.isspace() or ord(c) < 32 or c == "\\" for c in item.source)):
             raise ValueError("Use an official HTTPS page without credentials.")
-        if item.deadline and datetime.fromisoformat(item.deadline).utcoffset() is None:
-            raise ValueError("Deadline needs an explicit time zone.")
+        if not isinstance(item.deadline, str):
+            raise ValueError("Deadline must be an ISO 8601 string or empty.")
+        if item.deadline:
+            try:
+                deadline = datetime.fromisoformat(item.deadline)
+            except ValueError:
+                raise ValueError("Deadline must be an ISO 8601 string or empty.") from None
+            if deadline.utcoffset() is None:
+                raise ValueError("Deadline needs an explicit time zone.")
         rows.append(item)
         seen.add(item.id)
     return rows
