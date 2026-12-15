@@ -36,6 +36,10 @@ If Telegram rejects Rich Messages, the bot tries a regular inline keyboard with 
 
 If polling shows `code 0`, the line after it gives a DNS, TLS, timeout, or response-format hint. Run `./run.sh --check --prompt-token` to check the connection without sending a message. Never include your token in a bug report.
 
+### Check one bot without sending a chat message
+
+Use `./run.sh --check --prompt-token` before starting a poller. The check calls **getMe** and **getWebhookInfo**: the first confirms which bot the token belongs to, and the second detects a configured webhook. It does not reply to a chat or remove the webhook. If the check succeeds but polling later reports **409**, look for an existing process using that same bot rather than starting another copy. See [operating the bot](docs/operations.md) for the one-poller and database-backup guidance.
+
 ## Media tools in Telegram
 
 Open the private chat and send `/start` or `/tools` for tappable Video, QR and Profile buttons. Tap a tool and reply to its prompt. You can also paste a direct MP4 link or send an `@username` without a command. Unrelated plain chat text is ignored.
