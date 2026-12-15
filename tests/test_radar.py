@@ -141,6 +141,20 @@ class BotTests(unittest.TestCase):
             path.write_text(json.dumps([good]))
             self.assertTrue(load_catalog(path)[0].live(datetime.now(timezone.utc)))
 
+    def test_catalog_deadline_requires_a_string_or_an_explicit_empty_value(self):
+        good = dict(id="one", title="One", organizer="Org", summary="Text",
+                    source="https://example.com/listing")
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "catalog.json"
+            for malformed in (None, False, 0, [], {}, "not a date"):
+                with self.subTest(deadline=malformed):
+                    path.write_text(json.dumps([{**good, "deadline": malformed}]))
+                    with self.assertRaisesRegex(ValueError, "ISO 8601 string or empty"):
+                        load_catalog(path)
+            for valid in (good, {**good, "deadline": ""}):
+                path.write_text(json.dumps([valid]))
+                self.assertEqual(load_catalog(path)[0].deadline, "")
+
     def test_language_selection_persists_and_replies_use_it(self):
         api = Fake()
         with tempfile.TemporaryDirectory() as d:
