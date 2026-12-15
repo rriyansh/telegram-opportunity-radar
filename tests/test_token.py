@@ -1,7 +1,8 @@
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from getpass import GetPassWarning
 import io
 import os
+from itertools import combinations
 import unittest
 from unittest.mock import patch
 
@@ -46,3 +47,15 @@ class TokenTests(unittest.TestCase):
         with redirect_stdout(io.StringIO()):
             main()
         prompt.assert_not_called()
+
+    @patch("radar.bot.resolve_token")
+    def test_operation_flags_conflict_before_token_or_network_access(self, token):
+        for first, second in combinations(("--preview", "--check", "--once"), 2):
+            with self.subTest(first=first, second=second), patch(
+                "radar.bot.sys.argv", ["radar.bot", first, second],
+            ), redirect_stderr(io.StringIO()) as stderr:
+                with self.assertRaises(SystemExit) as caught:
+                    main()
+                self.assertEqual(caught.exception.code, 2)
+                self.assertIn("not allowed with argument", stderr.getvalue())
+        token.assert_not_called()

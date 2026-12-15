@@ -558,12 +558,13 @@ def main():
     p.add_argument("--db", default=os.environ.get("RADAR_DB", "radar.sqlite3"))
     p.add_argument("--language", choices=LANGUAGES, default=os.environ.get("RADAR_DEFAULT_LANGUAGE", "en"),
                    help="Default locale; with --preview it selects the preview language.")
-    p.add_argument("--preview", action="store_true", help="Emit demo API payloads; no token or network.")
+    operation = p.add_mutually_exclusive_group()
+    operation.add_argument("--preview", action="store_true", help="Emit demo API payloads; no token or network.")
     mode = p.add_mutually_exclusive_group()
     mode.add_argument("--prompt-token", action="store_true", help="Prompt securely even if a token is configured.")
     mode.add_argument("--no-prompt", action="store_true", help="Require an environment token; never prompt.")
-    p.add_argument("--check", action="store_true", help="Verify bot identity and polling readiness without sending messages.")
-    p.add_argument("--once", action="store_true", help="Process one poll, then exit.")
+    operation.add_argument("--check", action="store_true", help="Verify bot identity and polling readiness without sending messages.")
+    operation.add_argument("--once", action="store_true", help="Process one poll, then exit.")
     args = p.parse_args()
     if len(WIDGET.encode()) > 32768 or len(zlib.compress(WIDGET.encode(), level=9)) > 4096:
         p.error("Widget exceeds Telegram limits.")
