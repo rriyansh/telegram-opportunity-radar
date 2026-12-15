@@ -102,6 +102,11 @@ Copy `opportunities.example.json` to `opportunities.json`. Add entries with the 
 | `source` | HTTPS link to the organizer's official listing. |
 | `deadline` | ISO 8601 including the timezone, or empty if you could not verify it. |
 
+To try the validator on a fresh clone without a token, run
+`./run.sh --validate-catalog --catalog opportunities.example.json`. The example
+should report zero entries, zero current, and zero expired. A successful empty
+catalog confirms the file is valid; it does not imply there are live listings.
+
 Validate edits before restarting the bot:
 
 ```sh
