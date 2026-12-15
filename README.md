@@ -87,6 +87,8 @@ Example after `/lang hi` and `/demo`:
 
 Tap **सेव करें** and the same card shows **सेव हो गया**. Tap **Details** to see the decision step. To see another language without a token, run `./run.sh --preview --language hinglish`.
 
+Choose one mode per launch: `--preview` prints demo payloads without Telegram access, `--check` checks the configured bot without sending a message, and `--once` processes one poll and exits. Combining these modes is a usage error (exit 2).
+
 ## Feed real opportunities
 
 Copy `opportunities.example.json` to `opportunities.json`. Add entries with the fields below. The example file is empty on purpose: no synthetic listing is presented as open or verified. Check each employer's or organizer's page yourself before adding a listing. The bot validates the catalog and filters expired entries; it does not scrape, verify listings automatically, or submit applications.
