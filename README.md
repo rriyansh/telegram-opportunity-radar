@@ -7,6 +7,15 @@ A Python Telegram bot for QR code generation, public direct X/Reddit MP4 links, 
    Details        Save / Skip      Official source
 ```
 
+## Tech stack
+
+| Layer | Technology |
+| --- | --- |
+| Runtime | Python 3.11+ and POSIX shell launcher; standard library for core bot and networking code |
+| Messaging | Telegram Bot API for live chats and callbacks; optional QR generation with `qrcode` and `pypng` |
+| Local operation | The launcher supports token-free previews; live bot operation needs a bot token and network access |
+| Verification | GitHub Actions runs `unittest`, compile checks, and token-free English, Hindi, and Hinglish launcher previews on Python 3.11–3.14 |
+
 ## Try it
 
 Requires Python 3.11 or newer. Radar and profile/video commands use the standard library. QR generation uses the optional dependencies below. For the real Telegram bot:
