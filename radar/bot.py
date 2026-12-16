@@ -462,8 +462,21 @@ class Bot:
                 self.api.call("sendMessage", **target, text=tr(locale, "private"))
                 return
             items = self.store.saved(user)[:10]
-            self.api.call("sendMessage", **target, text="\n".join(
-                f"• {entry.title} — {entry.source}" for entry in items)[:3900] or tr(locale, "empty_saved"))
+            if not items:
+                self.api.call("sendMessage", **target, text=tr(locale, "empty_saved"))
+                return
+            lines, units = [], 0
+            for entry in items:
+                line = f"• {entry.title} — {entry.source}"
+                # Fit whole entries and budget conservatively for emoji and other
+                # non-BMP characters Telegram may represent as two UTF-16 units.
+                line_units = len(line.encode("utf-16-le")) // 2
+                if lines and units + 1 + line_units > 3900:
+                    self.api.call("sendMessage", **target, text="\n".join(lines))
+                    lines, units = [], 0
+                units += line_units + bool(lines)
+                lines.append(line)
+            self.api.call("sendMessage", **target, text="\n".join(lines))
         elif command in ("/start", "/help"):
             if command == "/start" and chat["type"] == "private" and chat["id"] == user:
                 self.api.call("sendMessage", **target, **menu(locale))

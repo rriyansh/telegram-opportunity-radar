@@ -111,6 +111,30 @@ class BotTests(unittest.TestCase):
         self.assertIn("&lt;Developer&gt;", plain(live,"new")["text"])
         self.assertNotIn("Expired", json.dumps(api.calls))
 
+    def test_saved_keeps_complete_links_across_message_boundaries(self):
+        api = Fake()
+        b = Bot(api, self.store, [])
+        listings = [
+            Opportunity(f"job-{i}", "Developer " + "🧪" * 80, "Org", "Role",
+                        f"https://example.com/{i}/" + "p" * 995)
+            for i in range(11)
+        ]
+        for message, listing in enumerate(listings, 1):
+            self.store.add(7, message, 7, listing, "plain")
+            self.store.act(7, message, 7, "save")
+
+        b.handle(msg("/saved"))
+        self.assertGreater(len(api.calls), 1)
+        actual = []
+        for method, payload in api.calls:
+            self.assertEqual((method, payload["chat_id"]), ("sendMessage", 7))
+            text = payload["text"]
+            self.assertLessEqual(len(text.encode("utf-16-le")) // 2, 3900)
+            actual.extend(text.splitlines())
+        self.assertEqual(actual, [
+            f"• {entry.title} — {entry.source}" for entry in reversed(listings[1:])
+        ])
+
     def test_poll_checkpoint_survives_restart(self):
         class Poll(Fake):
             def call(self, method, **kwargs):
