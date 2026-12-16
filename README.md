@@ -114,7 +114,8 @@ Validate edits before restarting the bot:
 ```
 
 This uses the same parser and deadline filter as the bot, reports current and expired counts,
-and exits 2 for a missing or malformed file. It does not need a Telegram token, open the
+and exits 2 for a missing or malformed file. Invalid entries report their 1-based row number
+and the field to fix without echoing the supplied value. It does not need a Telegram token, open the
 database, contact the network, or verify the linked listings. Restart the bot after validation
 to load the changes.
 

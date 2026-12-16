@@ -146,30 +146,45 @@ def load_catalog(path: Path, *, require_file: bool = False) -> list[Opportunity]
     catalog = json.loads(raw)
     if not isinstance(catalog, list) or len(catalog) > 250:
         raise ValueError("Catalog must be an array of up to 250 entries.")
+    required = {"id", "title", "organizer", "summary", "source"}
     seen = set()
     rows = []
-    for entry in catalog:
-        if not isinstance(entry, dict) or set(entry) - {"id", "title", "organizer", "summary", "source", "deadline"}:
-            raise ValueError("Unknown catalog fields.")
+    for number, entry in enumerate(catalog, 1):
+        prefix = f"Catalog entry #{number}"
+        if not isinstance(entry, dict):
+            raise ValueError(f"{prefix}: expected a JSON object.")
+        missing = required - entry.keys()
+        if missing:
+            raise ValueError(f"{prefix}: missing fields: {', '.join(sorted(missing))}.")
+        if entry.keys() - (required | {"deadline"}):
+            raise ValueError(f"{prefix}: unknown fields.")
         item = Opportunity(**entry)
-        for value, limit in [(item.title, 100), (item.organizer, 80), (item.summary, 400), (item.source, 1024)]:
+        for name, limit in (("title", 100), ("organizer", 80), ("summary", 400), ("source", 1024)):
+            value = getattr(item, name)
             if not isinstance(value, str) or not value.strip() or len(value) > limit:
-                raise ValueError("Catalog text is empty or too long.")
-        if not re.fullmatch(r"[a-z0-9-]{1,32}", item.id) or item.id in seen:
-            raise ValueError("Catalog IDs must be unique lowercase slugs.")
-        url = urlsplit(item.source)
+                raise ValueError(f"{prefix}: {name} must be non-empty text of at most {limit} characters.")
+        if not isinstance(item.id, str) or not re.fullmatch(r"[a-z0-9-]{1,32}", item.id):
+            raise ValueError(f"{prefix}: id must be a lowercase slug of at most 32 characters.")
+        if item.id in seen:
+            raise ValueError(f"{prefix}: duplicate id; use unique lowercase slugs.")
+        url_error = f"{prefix}: source must be an official HTTPS page without credentials."
+        try:
+            url = urlsplit(item.source)
+        except ValueError:
+            raise ValueError(url_error) from None
         if (url.scheme != "https" or not url.hostname or url.username or url.password or
                 any(c.isspace() or ord(c) < 32 or c == "\\" for c in item.source)):
-            raise ValueError("Use an official HTTPS page without credentials.")
+            raise ValueError(url_error)
+        deadline_error = f"{prefix}: deadline must be an ISO 8601 string or empty."
         if not isinstance(item.deadline, str):
-            raise ValueError("Deadline must be an ISO 8601 string or empty.")
+            raise ValueError(deadline_error)
         if item.deadline:
             try:
                 deadline = datetime.fromisoformat(item.deadline)
             except ValueError:
-                raise ValueError("Deadline must be an ISO 8601 string or empty.") from None
+                raise ValueError(deadline_error) from None
             if deadline.utcoffset() is None:
-                raise ValueError("Deadline needs an explicit time zone.")
+                raise ValueError(f"{prefix}: deadline needs an explicit time zone.")
         rows.append(item)
         seen.add(item.id)
     return rows

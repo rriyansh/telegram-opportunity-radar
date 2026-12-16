@@ -141,6 +141,25 @@ class BotTests(unittest.TestCase):
             path.write_text(json.dumps([good]))
             self.assertTrue(load_catalog(path)[0].live(datetime.now(timezone.utc)))
 
+    def test_catalog_errors_identify_row_and_field_without_echoing_values(self):
+        good = dict(id="one", title="One", organizer="Org", summary="Text",
+                    source="https://example.com/listing")
+        cases = [
+            ({"id": "two"}, "missing fields: organizer, source, summary, title"),
+            ({**good, "id": 17}, "id must be a lowercase slug"),
+            ({**good, "id": "two", "title": []}, "title must be non-empty text"),
+            ({**good, "id": "two", "source": "https://private-note@[bad"}, "source must be"),
+            (good, "duplicate id"),
+        ]
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "catalog.json"
+            for row, expected in cases:
+                with self.subTest(expected=expected):
+                    path.write_text(json.dumps([good, row]))
+                    with self.assertRaisesRegex(ValueError, "^Catalog entry #2: " + expected) as error:
+                        load_catalog(path)
+                    self.assertNotIn("private-note", str(error.exception))
+
     def test_catalog_deadline_requires_a_string_or_an_explicit_empty_value(self):
         good = dict(id="one", title="One", organizer="Org", summary="Text",
                     source="https://example.com/listing")
