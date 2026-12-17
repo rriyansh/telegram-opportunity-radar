@@ -50,6 +50,28 @@ class UpgradeTests(unittest.TestCase):
             result = subprocess.check_output(["sh", str(root/"run.sh"), "--no-prompt"], env=env, text=True)
             self.assertEqual(result, "42:fresh-placeholder")
 
+    @unittest.skipIf(os.name == "nt", "SIGTERM delivery to a Python handler is POSIX-specific")
+    def test_watcher_stops_and_waits_for_its_child_on_sigterm(self):
+        # Keep the signal isolated from the suite even if the handler regresses.
+        result = subprocess.run([sys.executable, "-c", """
+import signal
+from unittest.mock import Mock, patch
+import watch
+
+child = Mock()
+child.poll.return_value = None
+old_handler = signal.getsignal(signal.SIGTERM)
+with patch.object(watch, "resolve_token", return_value="fixture"), \
+     patch.object(watch, "git", return_value="a" * 40), \
+     patch.object(watch, "start", return_value=child), \
+     patch.object(watch.time, "sleep", side_effect=lambda _: signal.raise_signal(signal.SIGTERM)):
+    watch.main()
+child.terminate.assert_called_once_with()
+child.wait.assert_called_once_with(timeout=8)
+assert signal.getsignal(signal.SIGTERM) == old_handler
+"""], cwd=watch.ROOT, capture_output=True, text=True, timeout=10)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_real_fast_forward_and_local_edits_guard(self):
         with tempfile.TemporaryDirectory() as tmp:
             remote, local = Path(tmp)/"upstream", Path(tmp)/"local"

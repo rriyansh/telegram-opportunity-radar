@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import os
 from pathlib import Path
+import signal
 import subprocess
 import sys
 import time
@@ -66,6 +67,11 @@ def main():
     parser.add_argument('--publish-profile', metavar='BOT_USERNAME', help='Apply branding once, before starting.')
     args = parser.parse_args()
     child = None
+
+    def stop_on_signal(_signum, _frame):
+        raise KeyboardInterrupt
+
+    previous_handler = signal.signal(signal.SIGTERM, stop_on_signal)
     try:
         token = resolve_token(force_prompt=True)
         if args.publish_profile:
@@ -101,7 +107,10 @@ def main():
         print(detail, file=sys.stderr)
         raise SystemExit(1) from None
     finally:
-        stop(child)
+        try:
+            stop(child)
+        finally:
+            signal.signal(signal.SIGTERM, previous_handler)
 
 
 if __name__ == "__main__":
