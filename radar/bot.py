@@ -481,7 +481,9 @@ class Bot:
                 return
             lines, units = [], 0
             now = datetime.now(timezone.utc)
-            for entry in items:
+            current_catalog = {entry.id: entry for entry in self.catalog if not entry.demo}
+            for snapshot in items:
+                entry = current_catalog.get(snapshot.id, snapshot)
                 label = entry.title
                 if entry.deadline and not entry.live(now):
                     label += f" ({tr(locale, 'expired')})"

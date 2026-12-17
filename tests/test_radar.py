@@ -130,6 +130,26 @@ class BotTests(unittest.TestCase):
             "• Closed opening (समय समाप्त) — https://example.com/closed",
         ])
 
+    def test_saved_uses_current_catalog_link_and_deadline_with_snapshot_fallback(self):
+        api = Fake()
+        stored = Opportunity("reopened", "Old opening", "Org", "Role",
+                             "https://example.com/old", "2000-01-01T00:00:00Z")
+        refreshed = Opportunity("reopened", "Reopened listing", "Org", "Role",
+                                 "https://example.com/new", "2099-01-01T00:00:00Z")
+        removed = Opportunity("archive", "Archived bookmark", "Org", "Role",
+                              "https://example.com/archive", "2000-01-01T00:00:00Z")
+        for message, entry in enumerate((removed, stored), 1):
+            self.store.add(7, message, 7, entry, "plain")
+            self.store.act(7, message, 7, "save")
+
+        Bot(api, self.store, [refreshed]).handle(msg("/saved"))
+
+        self.assertEqual(api.calls[-1][1]["text"].splitlines(), [
+            "• Reopened listing — https://example.com/new",
+            "• Archived bookmark (expired) — https://example.com/archive",
+        ])
+        self.assertEqual(self.store.saved(7), [stored, removed])
+
     def test_saved_keeps_complete_links_across_message_boundaries(self):
         api = Fake()
         b = Bot(api, self.store, [])

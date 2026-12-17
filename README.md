@@ -95,7 +95,7 @@ Copy `opportunities.example.json` to `opportunities.json`. Add entries with the 
 
 | Field | Meaning |
 |---|---|
-| `id` | Unique lowercase slug, up to 32 characters. |
+| `id` | Stable, unique lowercase slug, up to 32 characters. Keep it when correcting a listing; never reuse it for another opportunity. |
 | `title` | Role or event name. |
 | `organizer` | Employer or organizer. |
 | `summary` | Useful eligibility, schedule, and location details. |
@@ -109,6 +109,9 @@ catalog confirms the file is valid; it does not imply there are live listings.
 
 Saved opportunities remain in `/saved` as bookmarks after their deadlines.
 Expired entries are marked so they are not mistaken for current listings.
+After a catalog update, saved results use the latest title, link and deadline
+for the same ID. If an entry is removed from the catalog, the original
+bookmark stays available.
 
 Validate edits before restarting the bot:
 
