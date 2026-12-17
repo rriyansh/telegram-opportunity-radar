@@ -218,11 +218,17 @@ class Store:
             CREATE TABLE IF NOT EXISTS card (
                 chat INTEGER, message INTEGER, owner INTEGER NOT NULL,
                 opportunity TEXT NOT NULL, mode TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'new',
+                save_order INTEGER,
                 PRIMARY KEY (chat, message)
             );
             CREATE TABLE IF NOT EXISTS preference (owner INTEGER PRIMARY KEY, locale TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS cursor (id INTEGER PRIMARY KEY CHECK (id=1), offset INTEGER);
         """)
+        # Older databases keep their last known row order, but new saves rank
+        # by the action rather than the time Telegram first showed the card.
+        if not any(column["name"] == "save_order" for column in self.db.execute("PRAGMA table_info(card)")):
+            self.db.execute("ALTER TABLE card ADD COLUMN save_order INTEGER")
+        self.db.execute("CREATE INDEX IF NOT EXISTS card_save_order ON card(save_order)")
 
     def add(self, chat: int, message: int, owner: int, item: Opportunity, mode: str):
         with self.db:
@@ -239,13 +245,21 @@ class Store:
             next_status = {"save":"saved", "skip":"skipped", "details":"reviewed"}[action]
             if action == "details" and status != "new":
                 next_status = status
-            self.db.execute("UPDATE card SET status=? WHERE chat=? AND message=?",
-                            (next_status, chat, message))
+            if action == "save":
+                self.db.execute(
+                    """UPDATE card SET status=?,
+                       save_order=(SELECT COALESCE(MAX(save_order), 0) + 1 FROM card)
+                       WHERE chat=? AND message=?""",
+                    (next_status, chat, message),
+                )
+            else:
+                self.db.execute("UPDATE card SET status=? WHERE chat=? AND message=?",
+                                (next_status, chat, message))
         return Opportunity(**json.loads(row["opportunity"])), row["mode"], next_status
 
     def saved(self, owner: int) -> list[Opportunity]:
         rows = self.db.execute("SELECT opportunity FROM card WHERE owner=? AND status='saved' "
-                               "ORDER BY rowid DESC", (owner,))
+                               "ORDER BY save_order DESC, rowid DESC", (owner,))
         items = {}
         for row in rows:
             entry = Opportunity(**json.loads(row[0]))

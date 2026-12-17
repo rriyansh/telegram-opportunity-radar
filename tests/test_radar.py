@@ -1,4 +1,6 @@
 import json
+import sqlite3
+from dataclasses import asdict
 import tempfile
 import threading
 import unittest
@@ -129,6 +131,39 @@ class BotTests(unittest.TestCase):
             "• Current opening — https://example.com/current",
             "• Closed opening (समय समाप्त) — https://example.com/closed",
         ])
+
+    def test_saved_order_follows_the_save_action_not_card_creation(self):
+        old = Opportunity("old-card", "Old card", "Org", "Role", "https://example.com/old")
+        recent = Opportunity("later-card", "Later card", "Org", "Role", "https://example.com/later")
+        self.store.add(7, 1, 7, old, "plain")
+        self.store.add(7, 2, 7, recent, "plain")
+        self.store.act(7, 2, 7, "save")
+        self.store.act(7, 1, 7, "save")
+        self.store.act(7, 2, 7, "details")
+
+        self.assertEqual(self.store.saved(7), [old, recent])
+
+    def test_saved_order_migrates_existing_bookmarks_and_survives_restart(self):
+        old = Opportunity("old-card", "Old card", "Org", "Role", "https://example.com/old")
+        recent = Opportunity("later-card", "Later card", "Org", "Role", "https://example.com/later")
+        with tempfile.TemporaryDirectory() as folder:
+            path = str(Path(folder) / "legacy.sqlite3")
+            with closing(sqlite3.connect(path)) as legacy, legacy:
+                legacy.execute("""CREATE TABLE card (
+                    chat INTEGER, message INTEGER, owner INTEGER NOT NULL,
+                    opportunity TEXT NOT NULL, mode TEXT NOT NULL,
+                    status TEXT NOT NULL DEFAULT 'new', PRIMARY KEY (chat, message)
+                )""")
+                for message, entry in enumerate((old, recent), 1):
+                    legacy.execute("INSERT INTO card VALUES (7, ?, 7, ?, 'plain', 'saved')",
+                                   (message, json.dumps(asdict(entry))))
+            store = Store(path)
+            with closing(store.db):
+                self.assertEqual(store.saved(7), [recent, old])
+                store.act(7, 1, 7, "save")
+            reopened = Store(path)
+            with closing(reopened.db):
+                self.assertEqual(reopened.saved(7), [old, recent])
 
     def test_saved_uses_current_catalog_link_and_deadline_with_snapshot_fallback(self):
         api = Fake()
