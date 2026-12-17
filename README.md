@@ -120,7 +120,8 @@ This uses the same parser and deadline filter as the bot, reports current and ex
 and exits 2 for a missing or malformed file. Invalid entries report their 1-based row number
 and the field to fix without echoing the supplied value. It does not need a Telegram token, open the
 database, contact the network, or verify the linked listings. Restart the bot after validation
-to load the changes.
+to load the changes. An explicitly supplied `--catalog` must exist even in
+bot mode, so a typo cannot silently start an empty radar.
 
 ## How it works
 

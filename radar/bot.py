@@ -611,7 +611,7 @@ def resolve_token(*, force_prompt: bool = False, prompt_allowed: bool = True) ->
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("--catalog", type=Path, default=Path("opportunities.json"))
+    p.add_argument("--catalog", type=Path, help="Use this existing catalog (default: opportunities.json).")
     p.add_argument("--db", default=os.environ.get("RADAR_DB", "radar.sqlite3"))
     p.add_argument("--language", choices=LANGUAGES, default=os.environ.get("RADAR_DEFAULT_LANGUAGE", "en"),
                    help="Default locale; with --preview it selects the preview language.")
@@ -634,15 +634,17 @@ def main():
                           "widget_state":json.loads(widget_state(DEMO,"new",locale=args.language))}, ensure_ascii=False, indent=2))
         return
     try:
+        catalog = load_catalog(
+            args.catalog if args.catalog is not None else Path("opportunities.json"),
+            require_file=args.validate_catalog or args.catalog is not None,
+        )
         if args.validate_catalog:
-            catalog = load_catalog(args.catalog, require_file=True)
             now = datetime.now(timezone.utc)
             current = sum(entry.live(now) for entry in catalog)
             print(f"Catalog valid: {len(catalog)} entries, {current} current, "
                   f"{len(catalog) - current} expired.")
             return
         token = resolve_token(force_prompt=args.prompt_token, prompt_allowed=not args.no_prompt)
-        catalog = load_catalog(args.catalog)
         users = {int(value) for value in os.environ.get("RADAR_ALLOWED_USERS", "").split(",") if value.strip()}
         if any(uid <= 0 for uid in users):
             raise ValueError("RADAR_ALLOWED_USERS must use positive Telegram user IDs.")

@@ -79,6 +79,18 @@ class TokenTests(unittest.TestCase):
             self.assertNotIn(str(missing_path), stderr.getvalue())
         poll.assert_not_called()
 
+    @patch("radar.bot.resolve_token")
+    def test_missing_explicit_catalog_fails_before_prompting_or_polling(self, token):
+        with TemporaryDirectory() as temp:
+            missing = Path(temp) / "typo.json"
+            argv = ["radar.bot", "--once", "--catalog", str(missing)]
+            with patch("radar.bot.sys.argv", argv), redirect_stderr(io.StringIO()) as stderr:
+                with self.assertRaises(SystemExit) as caught:
+                    main()
+            self.assertEqual(caught.exception.code, 2)
+            self.assertIn("Catalog file is missing", stderr.getvalue())
+        token.assert_not_called()
+
     @patch("radar.bot.Telegram")
     @patch("radar.bot.resolve_token")
     def test_catalog_validation_never_needs_telegram_or_a_token(self, token, telegram):
