@@ -1,4 +1,5 @@
 import unittest
+from unittest.mock import patch
 
 from radar.bot import Bot, Store
 from radar.media import media_text
@@ -35,6 +36,16 @@ class MediaHomeTests(unittest.TestCase):
         query["from"] = {"id": 8}
         self.bot.handle({"callback_query": query})
         self.assertEqual(self.api.calls[-1][0], "answerCallbackQuery")
+
+    @patch("radar.bot.qr_png", return_value=b"fixture")
+    def test_qr_preserves_whitespace_in_the_payload(self, encode):
+        self.api.send_qr = lambda user, png: None
+        self.bot.handle(msg("/qr first line\nsecond line  "))
+        encode.assert_called_with("first line\nsecond line  ")
+        self.bot.handle(msg("  keep both ends  ", reply_to_message={
+            "text": media_text("en", "prompt_qr"), "from": {"id": 456, "is_bot": True},
+        }))
+        encode.assert_called_with("  keep both ends  ")
 
     def test_natural_input_and_qr_reply_priority(self):
         self.bot.handle(msg("https://v.redd.it/sample/DASH_720.mp4"))

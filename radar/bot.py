@@ -406,7 +406,8 @@ class Bot:
             self.widget(query)
             return
         message = update.get("message") or {}
-        text = message.get("text", "").strip()
+        raw_text = message.get("text", "")
+        text = raw_text.strip()
         if not text:
             return
         chat, user = message["chat"], message.get("from", {}).get("id", 0)
@@ -414,7 +415,7 @@ class Bot:
             return
         locale = self.locale(message["from"])
         if text.startswith("/"):
-            command, *parts = text.split(maxsplit=1)
+            command, *parts = raw_text.lstrip().split(maxsplit=1)
             command = command.split("@", 1)[0]
         elif chat["type"] == "private" and chat["id"] == user:
             reply = message.get("reply_to_message") or {}
@@ -423,7 +424,7 @@ class Bot:
             action = (menu_action(reply.get("text", "")) if own_id is not None and
                       sender.get("id") == own_id and sender.get("is_bot") is True else None)
             if action:
-                command, parts = "/" + action, [text]
+                command, parts = "/" + action, [raw_text]
             elif text.startswith("https://") and not any(c.isspace() for c in text):
                 command, parts = "/video", [text]
             elif text.startswith("@") and not any(c.isspace() for c in text):
@@ -438,7 +439,9 @@ class Bot:
             if chat["type"] != "private" or chat["id"] != user:
                 self.api.call("sendMessage", **target, text=tr(locale, "private"))
                 return
-            argument = parts[0].strip() if parts else ""
+            argument = parts[0] if parts else ""
+            if command != "/qr":
+                argument = argument.strip()
             try:
                 if command == "/qr":
                     png = qr_png(argument)
