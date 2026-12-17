@@ -32,6 +32,7 @@ from .i18n import LANGUAGES, LANGUAGE_NAMES, auto_language, tr
 LOG = logging.getLogger("radar")
 ACTIONS = {"details", "save", "skip"}
 RADAR_PAGE_SIZE = 3
+SAVED_PAGE_SIZE = 10
 TOKEN = re.compile(r"\d+:[\w-]+", re.ASCII)
 WIDGET = Path(__file__).with_name("widget.html").read_text(encoding="utf-8")
 
@@ -513,14 +514,25 @@ class Bot:
             if chat["type"] != "private":
                 self.api.call("sendMessage", **target, text=tr(locale, "private"))
                 return
-            items = self.store.saved(user)[:10]
+            raw_page = parts[0].strip() if parts else "1"
+            if not re.fullmatch(r"[1-9][0-9]{0,18}", raw_page):
+                self.api.call("sendMessage", **target, text=tr(locale, "saved_page_usage"))
+                return
+            items = self.store.saved(user)
             if not items:
                 self.api.call("sendMessage", **target, text=tr(locale, "empty_saved"))
                 return
+            page = int(raw_page)
+            page_count = (len(items) + SAVED_PAGE_SIZE - 1) // SAVED_PAGE_SIZE
+            if page > page_count:
+                self.api.call("sendMessage", **target,
+                              text=tr(locale, "saved_page_missing").format(total=page_count))
+                return
+            start = (page - 1) * SAVED_PAGE_SIZE
             lines, units = [], 0
             now = datetime.now(timezone.utc)
             current_catalog = {entry.id: entry for entry in self.catalog if not entry.demo}
-            for snapshot in items:
+            for snapshot in items[start:start + SAVED_PAGE_SIZE]:
                 entry = current_catalog.get(snapshot.id, snapshot)
                 label = entry.title
                 if entry.deadline and not entry.live(now):
@@ -535,6 +547,9 @@ class Bot:
                 units += line_units + bool(lines)
                 lines.append(line)
             self.api.call("sendMessage", **target, text="\n".join(lines))
+            if page_count > 1:
+                self.api.call("sendMessage", **target,
+                              text=tr(locale, "saved_page_status").format(page=page, total=page_count))
         elif command in ("/start", "/help"):
             if command == "/start" and chat["type"] == "private" and chat["id"] == user:
                 self.api.call("sendMessage", **target, **menu(locale))

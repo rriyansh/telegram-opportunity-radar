@@ -28,7 +28,7 @@ Optional check without starting the bot: `./run.sh --check --prompt-token`. The 
 | `/demo` | Rich Message with embedded blue, green and red actions. Tap to edit that message in place. |
 | `/widget` | In-bubble interactive flowchart in a private bot chat, if Telegram supports it. Other chats get a Rich Message card. |
 | `/radar [page]` | Up to three current opportunities per page in catalog order. Use `/radar 2` for the next set. |
-| `/saved` | Your 10 most recently saved real opportunities, in private chat. Long lists are split between whole entries so application links stay intact. |
+| `/saved [page]` | Saved opportunities in private chat, newest saves first. Use `/saved 2` for older bookmarks. Pages hold up to 10 whole entries, with long pages split between entries so links stay intact. |
 | `/lang` | Private-chat language picker, or type `/lang en`, `/lang hi`, or `/lang hinglish`. |
 | `/help` | Command list. |
 

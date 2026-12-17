@@ -229,10 +229,43 @@ class BotTests(unittest.TestCase):
             self.assertEqual((method, payload["chat_id"]), ("sendMessage", 7))
             text = payload["text"]
             self.assertLessEqual(len(text.encode("utf-16-le")) // 2, 3900)
-            actual.extend(text.splitlines())
+            actual.extend(line for line in text.splitlines() if line.startswith("• "))
         self.assertEqual(actual, [
             f"• {entry.title} — {entry.source}" for entry in reversed(listings[1:])
         ])
+        self.assertIn("page 1 of 2", api.calls[-1][1]["text"])
+
+    def test_saved_pagination_keeps_old_bookmarks_reachable_and_updated(self):
+        api = Fake()
+        renewed = Opportunity("first", "Renewed opening", "Org", "Role",
+                              "https://example.com/new", "2099-01-01T00:00:00Z")
+        old = Opportunity(renewed.id, "Older snapshot", "Org", "Role",
+                          "https://example.com/old", "2000-01-01T00:00:00Z")
+        removed = Opportunity("second", "Removed bookmark", "Org", "Role",
+                              "https://example.com/removed", "2000-01-01T00:00:00Z")
+        for message, item in enumerate([old, removed] + [
+            Opportunity(f"job-{i}", f"Listing {i}", "Org", "Role", f"https://example.com/{i}")
+            for i in range(10)
+        ], 1):
+            self.store.add(7, message, 7, item, "plain")
+            self.store.act(7, message, 7, "save")
+
+        bot = Bot(api, self.store, [renewed])
+        bot.handle(msg("/saved 2", chat=-100, kind="supergroup"))
+        self.assertIn("privately", api.calls[-1][1]["text"])
+        api.calls.clear()
+        bot.handle(msg("/saved 2"))
+        self.assertEqual(api.calls[0][1]["text"].splitlines(), [
+            "• Removed bookmark (expired) — https://example.com/removed",
+            "• Renewed opening — https://example.com/new",
+        ])
+        self.assertEqual(len(api.calls), 2)
+        self.assertIn("page 2 of 2", api.calls[-1][1]["text"])
+
+        bot.handle(msg("/saved 3"))
+        self.assertIn("1 to 2", api.calls[-1][1]["text"])
+        bot.handle(msg("/saved 0"))
+        self.assertIn("select a bookmark page", api.calls[-1][1]["text"])
 
     def test_poll_rejects_a_malformed_batch_before_sending_or_checkpointing(self):
         class Poll(Fake):
