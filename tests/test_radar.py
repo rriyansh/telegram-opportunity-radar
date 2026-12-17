@@ -113,6 +113,31 @@ class BotTests(unittest.TestCase):
         self.assertIn("&lt;Developer&gt;", plain(live,"new")["text"])
         self.assertNotIn("Expired", json.dumps(api.calls))
 
+    def test_radar_pages_reach_listings_beyond_the_first_three(self):
+        api = Fake()
+        listings = [
+            Opportunity(f"role-{i}", f"Listing {i}", "Org", "Role", f"https://example.com/{i}")
+            for i in range(1, 6)
+        ]
+        expired = Opportunity("expired", "Expired opening", "Org", "Role",
+                              "https://example.com/expired", "2000-01-01T00:00:00Z")
+        bot = Bot(api, self.store, [expired, *listings])
+        topic = dict(chat=-17, kind="supergroup", is_topic_message=True, message_thread_id=26)
+        bot.handle(msg("/radar", **topic))
+        bot.handle(msg("/radar 2", **topic))
+        cards = [payload["rich_message"]["blocks"][0]["text"] for method, payload in api.calls
+                 if method == "sendRichMessage"]
+        self.assertEqual(cards, [item.title for item in listings])
+        self.assertTrue(all(payload["message_thread_id"] == 26 for _, payload in api.calls))
+        self.assertIn("page 2 of 2", api.calls[-1][1]["text"])
+
+        api.calls.clear()
+        bot.handle(msg("/radar 3", **topic))
+        self.assertEqual([method for method, _ in api.calls], ["sendMessage"])
+        self.assertIn("1 to 2", api.calls[0][1]["text"])
+        bot.handle(msg("/radar 2 extra", **topic))
+        self.assertIn("select a page", api.calls[-1][1]["text"])
+
     def test_saved_keeps_expired_bookmarks_but_marks_them(self):
         api = Fake()
         bot = Bot(api, self.store, [])

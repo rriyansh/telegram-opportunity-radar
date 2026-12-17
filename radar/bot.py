@@ -31,6 +31,7 @@ from .i18n import LANGUAGES, LANGUAGE_NAMES, auto_language, tr
 
 LOG = logging.getLogger("radar")
 ACTIONS = {"details", "save", "skip"}
+RADAR_PAGE_SIZE = 3
 TOKEN = re.compile(r"\d+:[\w-]+", re.ASCII)
 WIDGET = Path(__file__).with_name("widget.html").read_text(encoding="utf-8")
 
@@ -481,13 +482,27 @@ class Bot:
             self.send_card(chat["id"], user, DEMO, chat["type"]=="private",
                            widget=command=="/widget", thread=thread, locale=locale)
         elif command == "/radar":
+            raw_page = parts[0].strip() if parts else "1"
+            if not re.fullmatch(r"[1-9][0-9]{0,2}", raw_page):
+                self.api.call("sendMessage", **target, text=tr(locale, "radar_page_usage"))
+                return
             now = datetime.now(timezone.utc)
             live = [entry for entry in self.catalog if entry.live(now)]
-            if live:
-                for entry in live[:3]:
-                    self.send_card(chat["id"], user, entry, chat["type"]=="private", thread=thread, locale=locale)
-            else:
+            if not live:
                 self.api.call("sendMessage", **target, text=tr(locale, "empty"))
+                return
+            page = int(raw_page)
+            page_count = (len(live) + RADAR_PAGE_SIZE - 1) // RADAR_PAGE_SIZE
+            if page > page_count:
+                self.api.call("sendMessage", **target,
+                              text=tr(locale, "radar_page_missing").format(total=page_count))
+                return
+            start = (page - 1) * RADAR_PAGE_SIZE
+            for entry in live[start:start + RADAR_PAGE_SIZE]:
+                self.send_card(chat["id"], user, entry, chat["type"]=="private", thread=thread, locale=locale)
+            if page_count > 1:
+                self.api.call("sendMessage", **target,
+                              text=tr(locale, "radar_page_status").format(page=page, total=page_count))
         elif command == "/saved":
             if chat["type"] != "private":
                 self.api.call("sendMessage", **target, text=tr(locale, "private"))
