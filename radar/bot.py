@@ -657,13 +657,19 @@ def main():
     if args.check:
         try:
             account = api.call("getMe")
+            username = account.get("username") if isinstance(account, dict) else None
+            if not isinstance(username, str) or not re.fullmatch(r"[A-Za-z0-9_]{1,32}", username):
+                p.exit(1, "Telegram preflight could not verify the bot username.\n")
             webhook = api.call("getWebhookInfo")
+            webhook_url = webhook.get("url") if isinstance(webhook, dict) else None
+            if not isinstance(webhook_url, str):
+                p.exit(1, "Telegram preflight could not verify webhook status.\n")
         except ApiError as error:
             p.exit(1, f"{error}\n")
-        if webhook.get("url"):
+        if webhook_url:
             p.exit(1, "A webhook is configured. Remove it intentionally before switching to polling.\n")
         # Neither token nor webhook URL is output.
-        print(f"Polling preflight OK for @{account['username']}; catalog entries: {len(catalog)}.")
+        print(f"Polling preflight OK for @{username}; catalog entries: {len(catalog)}.")
         return
     os.umask(0o077)
 

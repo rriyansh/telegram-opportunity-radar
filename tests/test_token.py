@@ -91,6 +91,36 @@ class TokenTests(unittest.TestCase):
             self.assertIn("Catalog file is missing", stderr.getvalue())
         token.assert_not_called()
 
+    @patch.dict(os.environ, {"TELEGRAM_BOT_TOKEN": "100:configured"}, clear=True)
+    @patch("radar.bot.Telegram")
+    def test_polling_preflight_needs_a_username_and_known_webhook_status(self, telegram):
+        cases = [
+            ([{}], "could not verify the bot username"),
+            ([{"username": "fixture_bot"}, {}], "could not verify webhook status"),
+            ([{"username": "fixture_bot"}, {"url": "https://example.com/private"}],
+             "A webhook is configured"),
+            ([{"username": "fixture_bot"}, {"url": ""}], None),
+        ]
+        for responses, message in cases:
+            with self.subTest(message=message), patch("radar.bot.sys.argv", ["radar.bot", "--check"]), \
+                    redirect_stdout(io.StringIO()) as stdout, redirect_stderr(io.StringIO()) as stderr:
+                api = telegram.return_value
+                api.reset_mock()
+                api.call.side_effect = responses
+                if message:
+                    with self.assertRaises(SystemExit) as error:
+                        main()
+                    self.assertEqual(error.exception.code, 1)
+                    self.assertIn(message, stderr.getvalue())
+                    self.assertNotIn("example.com/private", stderr.getvalue())
+                    self.assertEqual(stdout.getvalue(), "")
+                else:
+                    main()
+                    self.assertIn("Polling preflight OK for @fixture_bot", stdout.getvalue())
+                    self.assertEqual(stderr.getvalue(), "")
+                calls = [entry.args[0] for entry in api.call.call_args_list]
+                self.assertEqual(calls, ["getMe", "getWebhookInfo"][:len(responses)])
+
     @patch("radar.bot.Telegram")
     @patch("radar.bot.resolve_token")
     def test_catalog_validation_never_needs_telegram_or_a_token(self, token, telegram):
