@@ -177,6 +177,17 @@ class BotTests(unittest.TestCase):
             path.write_text(json.dumps([{**good, "source": "https://example.com:443/apply"}]))
             self.assertEqual(load_catalog(path)[0].source, "https://example.com:443/apply")
 
+    def test_catalog_does_not_silently_override_repeated_fields(self):
+        row = dict(id="opening", title="Opening", organizer="Org", summary="Description",
+                   source="https://example.com/opening")
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "catalog.json"
+            repeated = json.dumps(row)[:-1] + ', "title": "Unintended replacement"}'
+            path.write_text("[" + repeated + "]", encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "must not repeat object fields") as error:
+                load_catalog(path)
+            self.assertNotIn("Unintended replacement", str(error.exception))
+
     def test_catalog_errors_identify_row_and_field_without_echoing_values(self):
         good = dict(id="one", title="One", organizer="Org", summary="Text",
                     source="https://example.com/listing")

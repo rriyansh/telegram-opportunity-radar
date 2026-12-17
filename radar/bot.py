@@ -148,7 +148,15 @@ def load_catalog(path: Path, *, require_file: bool = False) -> list[Opportunity]
         if require_file:
             raise ValueError(f"Catalog file is missing: {path}") from None
         return []
-    catalog = json.loads(raw)
+    def read_unique_fields(pairs):
+        fields = {}
+        for key, value in pairs:
+            if key in fields:
+                raise ValueError("Catalog JSON must not repeat object fields.")
+            fields[key] = value
+        return fields
+
+    catalog = json.loads(raw, object_pairs_hook=read_unique_fields)
     if not isinstance(catalog, list) or len(catalog) > 250:
         raise ValueError("Catalog must be an array of up to 250 entries.")
     required = {"id", "title", "organizer", "summary", "source"}
