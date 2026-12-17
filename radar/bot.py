@@ -480,8 +480,12 @@ class Bot:
                 self.api.call("sendMessage", **target, text=tr(locale, "empty_saved"))
                 return
             lines, units = [], 0
+            now = datetime.now(timezone.utc)
             for entry in items:
-                line = f"• {entry.title} — {entry.source}"
+                label = entry.title
+                if entry.deadline and not entry.live(now):
+                    label += f" ({tr(locale, 'expired')})"
+                line = f"• {label} — {entry.source}"
                 # Fit whole entries and budget conservatively for emoji and other
                 # non-BMP characters Telegram may represent as two UTF-16 units.
                 line_units = len(line.encode("utf-16-le")) // 2

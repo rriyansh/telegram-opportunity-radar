@@ -111,6 +111,25 @@ class BotTests(unittest.TestCase):
         self.assertIn("&lt;Developer&gt;", plain(live,"new")["text"])
         self.assertNotIn("Expired", json.dumps(api.calls))
 
+    def test_saved_keeps_expired_bookmarks_but_marks_them(self):
+        api = Fake()
+        bot = Bot(api, self.store, [])
+        closed = Opportunity("past", "Closed opening", "Org", "Role",
+                             "https://example.com/closed", "2000-01-01T00:00:00Z")
+        open_ = Opportunity("soon", "Current opening", "Org", "Role",
+                            "https://example.com/current", "2099-01-01T00:00:00Z")
+        for message, entry in enumerate((closed, open_), 1):
+            self.store.add(7, message, 7, entry, "plain")
+            self.store.act(7, message, 7, "save")
+        self.store.set_language(7, "hi")
+
+        bot.handle(msg("/saved"))
+
+        self.assertEqual(api.calls[-1][1]["text"].splitlines(), [
+            "• Current opening — https://example.com/current",
+            "• Closed opening (समय समाप्त) — https://example.com/closed",
+        ])
+
     def test_saved_keeps_complete_links_across_message_boundaries(self):
         api = Fake()
         b = Bot(api, self.store, [])

@@ -107,6 +107,9 @@ To try the validator on a fresh clone without a token, run
 should report zero entries, zero current, and zero expired. A successful empty
 catalog confirms the file is valid; it does not imply there are live listings.
 
+Saved opportunities remain in `/saved` as bookmarks after their deadlines.
+Expired entries are marked so they are not mistaken for current listings.
+
 Validate edits before restarting the bot:
 
 ```sh
