@@ -657,7 +657,10 @@ def main():
         raise KeyboardInterrupt
 
     signal.signal(signal.SIGTERM, shutdown)
-    store = Store(args.db)
+    try:
+        store = Store(args.db)
+    except sqlite3.Error:
+        p.exit(1, "Could not open or initialize the radar database. Check --db or RADAR_DB and its directory permissions.\n")
     with closing(store.db):
         try:
             Bot(api, store, catalog, users, args.language).poll(once=args.once)

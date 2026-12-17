@@ -63,6 +63,22 @@ class TokenTests(unittest.TestCase):
                 self.assertIn("not allowed with argument", stderr.getvalue())
         token.assert_not_called()
 
+    @patch.dict(os.environ, {"TELEGRAM_BOT_TOKEN": "100:configured"}, clear=True)
+    @patch("radar.bot.signal.signal")
+    @patch("radar.bot.os.umask")
+    @patch("radar.bot.Bot.poll")
+    def test_sqlite_startup_error_names_the_configuration_without_polling(self, poll, *_):
+        with TemporaryDirectory() as temp:
+            missing_path = Path(temp) / "missing-directory" / "radar.sqlite3"
+            argv = ["radar.bot", "--once", "--db", str(missing_path)]
+            with patch("radar.bot.sys.argv", argv), redirect_stderr(io.StringIO()) as stderr:
+                with self.assertRaises(SystemExit) as caught:
+                    main()
+            self.assertEqual(caught.exception.code, 1)
+            self.assertIn("Check --db or RADAR_DB", stderr.getvalue())
+            self.assertNotIn(str(missing_path), stderr.getvalue())
+        poll.assert_not_called()
+
     @patch("radar.bot.Telegram")
     @patch("radar.bot.resolve_token")
     def test_catalog_validation_never_needs_telegram_or_a_token(self, token, telegram):
