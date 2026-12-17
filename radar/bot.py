@@ -175,9 +175,10 @@ def load_catalog(path: Path, *, require_file: bool = False) -> list[Opportunity]
         url_error = f"{prefix}: source must be an official HTTPS page without credentials."
         try:
             url = urlsplit(item.source)
+            port = url.port
         except ValueError:
             raise ValueError(url_error) from None
-        if (url.scheme != "https" or not url.hostname or url.username or url.password or
+        if (url.scheme != "https" or not url.hostname or url.username or url.password or port == 0 or
                 any(c.isspace() or ord(c) < 32 or c == "\\" for c in item.source)):
             raise ValueError(url_error)
         deadline_error = f"{prefix}: deadline must be an ISO 8601 string or empty."

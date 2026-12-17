@@ -165,6 +165,18 @@ class BotTests(unittest.TestCase):
             path.write_text(json.dumps([good]))
             self.assertTrue(load_catalog(path)[0].live(datetime.now(timezone.utc)))
 
+    def test_catalog_source_validates_the_https_port(self):
+        good = dict(id="one", title="One", organizer="Org", summary="Text")
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "catalog.json"
+            for port in ("not-a-port", "65536", "0"):
+                with self.subTest(port=port):
+                    path.write_text(json.dumps([{**good, "source": f"https://example.com:{port}/apply"}]))
+                    with self.assertRaisesRegex(ValueError, "source must be an official HTTPS page"):
+                        load_catalog(path)
+            path.write_text(json.dumps([{**good, "source": "https://example.com:443/apply"}]))
+            self.assertEqual(load_catalog(path)[0].source, "https://example.com:443/apply")
+
     def test_catalog_errors_identify_row_and_field_without_echoing_values(self):
         good = dict(id="one", title="One", organizer="Org", summary="Text",
                     source="https://example.com/listing")
