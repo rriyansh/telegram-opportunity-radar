@@ -209,6 +209,28 @@ class BotTests(unittest.TestCase):
             f"• {entry.title} — {entry.source}" for entry in reversed(listings[1:])
         ])
 
+    def test_poll_rejects_a_malformed_batch_before_sending_or_checkpointing(self):
+        class Poll(Fake):
+            def __init__(self, result):
+                super().__init__()
+                self.result = result
+
+            def call(self, method, **kwargs):
+                if method == "getUpdates":
+                    self.calls.append((method, kwargs))
+                    return self.result
+                return super().call(method, **kwargs)
+
+        self.store.set_offset(41)
+        valid = {"update_id": 41, **msg("/demo")}
+        for result in ({"updates": []}, [valid, {}], [valid, {"update_id": "42"}]):
+            with self.subTest(result=result):
+                api = Poll(result)
+                with self.assertRaisesRegex(ApiError, "invalid update batch"):
+                    Bot(api, self.store, []).poll(once=True)
+                self.assertEqual([method for method, _ in api.calls], ["getUpdates"])
+                self.assertEqual(self.store.get_offset(), 41)
+
     def test_poll_checkpoint_survives_restart(self):
         class Poll(Fake):
             def call(self, method, **kwargs):

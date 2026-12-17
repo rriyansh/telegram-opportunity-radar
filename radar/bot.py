@@ -590,6 +590,13 @@ class Bot:
                 updates = self.api.call("getUpdates", offset=self.store.get_offset(),
                                         timeout=0 if once else 25,
                                         allowed_updates=["message", "callback_query", "widget_query"])
+                # Check the complete response before sending anything so a
+                # malformed batch can be polled again without partial replay.
+                if not isinstance(updates, list) or any(
+                    not isinstance(update, dict) or type(update.get("update_id")) is not int
+                    or update["update_id"] < 0 for update in updates
+                ):
+                    raise ApiError("getUpdates", 0, detail="Telegram returned an invalid update batch.")
             except ApiError as error:
                 if once or error.code in (401, 404, 409):
                     raise
