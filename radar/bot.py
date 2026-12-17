@@ -63,6 +63,12 @@ class NoRedirect(HTTPRedirectHandler):
         return None
 
 
+def retry_after(payload) -> int:
+    parameters = payload.get("parameters") if isinstance(payload, dict) else None
+    delay = parameters.get("retry_after") if isinstance(parameters, dict) else None
+    return delay if type(delay) is int and delay >= 0 else 0
+
+
 class Telegram:
     def __init__(self, token: str, *, base_url: str = "https://api.telegram.org"):
         if not TOKEN.fullmatch(token):
@@ -107,15 +113,14 @@ class Telegram:
                     error = json.load(exc)
                 except (ValueError, OSError, HTTPException):
                     error = {}
-            retry = error.get("parameters", {}).get("retry_after", 0)
-            raise ApiError(method, exc.code, int(retry)) from None
+            raise ApiError(method, exc.code, retry_after(error)) from None
         except (OSError, HTTPException, ValueError) as exc:
             raise ApiError(method, 0, detail=transport_hint(exc)) from None
         if not isinstance(result, dict) or type(result.get("ok")) is not bool:
             raise ApiError(method, 0, detail="Telegram returned an unexpected response.") from None
         if not result["ok"]:
-            raise ApiError(method, int(result.get("error_code", 0)),
-                           int(result.get("parameters", {}).get("retry_after", 0)))
+            code = result.get("error_code")
+            raise ApiError(method, code if type(code) is int else 0, retry_after(result))
         if "result" not in result:
             raise ApiError(method, 0, detail="Telegram response was missing its result.") from None
         return result["result"]
