@@ -286,6 +286,23 @@ class BotTests(unittest.TestCase):
             path.write_text(json.dumps([good]))
             self.assertTrue(load_catalog(path)[0].live(datetime.now(timezone.utc)))
 
+    def test_catalog_rejects_incomplete_unicode_but_accepts_valid_emoji(self):
+        row = dict(id="unicode", title="Research role 🧪", organizer="Équipe",
+                   summary="समय की जानकारी", source="https://example.com/role")
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "catalog.json"
+            path.write_text(json.dumps([row]), encoding="utf-8")
+            self.assertEqual(load_catalog(path)[0].title, row["title"])
+            for field in ("title", "organizer", "summary", "source"):
+                with self.subTest(field=field):
+                    # Models an incomplete escaped emoji in an exported JSON catalog.
+                    malformed = {**row, field: row[field] + chr(0xD83D)}
+                    path.write_text(json.dumps([malformed]), encoding="utf-8")
+                    with self.assertRaisesRegex(
+                        ValueError, rf"^Catalog entry #1: {field} must contain valid Unicode text\."
+                    ):
+                        load_catalog(path)
+
     def test_catalog_source_validates_the_https_port(self):
         good = dict(id="one", title="One", organizer="Org", summary="Text")
         with tempfile.TemporaryDirectory() as directory:

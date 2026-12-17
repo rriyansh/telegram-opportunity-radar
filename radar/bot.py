@@ -177,6 +177,12 @@ def load_catalog(path: Path, *, require_file: bool = False) -> list[Opportunity]
             value = getattr(item, name)
             if not isinstance(value, str) or not value.strip() or len(value) > limit:
                 raise ValueError(f"{prefix}: {name} must be non-empty text of at most {limit} characters.")
+            # Escaped lone surrogates can survive JSON parsing but cannot be
+            # encoded in the bot's UTF-8 transport or saved message output.
+            try:
+                value.encode("utf-8")
+            except UnicodeEncodeError:
+                raise ValueError(f"{prefix}: {name} must contain valid Unicode text.") from None
         if not isinstance(item.id, str) or not re.fullmatch(r"[a-z0-9-]{1,32}", item.id):
             raise ValueError(f"{prefix}: id must be a lowercase slug of at most 32 characters.")
         if item.id in seen:
