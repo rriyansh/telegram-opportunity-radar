@@ -622,8 +622,9 @@ class Bot:
         delay = 1
         LOG.info("Telegram poller started")
         while True:
+            offset = self.store.get_offset()
             try:
-                updates = self.api.call("getUpdates", offset=self.store.get_offset(),
+                updates = self.api.call("getUpdates", offset=offset,
                                         timeout=0 if once else 25,
                                         allowed_updates=["message", "callback_query", "widget_query"])
                 # Check the complete response before sending anything so a
@@ -640,14 +641,20 @@ class Bot:
                 time.sleep(max(delay, error.retry_after))
                 delay = min(delay * 2, 30)
                 continue
-            for update in updates:
+            # A repeated or out-of-order batch must not resend completed
+            # replies or move the durable checkpoint backwards.
+            for update in sorted(updates, key=lambda item: item["update_id"]):
+                update_id = update["update_id"]
+                if update_id < offset:
+                    continue
                 try:
                     self.handle(update)
                 except ApiError as error:
                     LOG.warning("%s; update skipped without replaying outbound messages", error)
                     if error.retry_after:
                         time.sleep(error.retry_after)
-                self.store.set_offset(update["update_id"] + 1)
+                offset = update_id + 1
+                self.store.set_offset(offset)
             if once:
                 return
             delay = 1

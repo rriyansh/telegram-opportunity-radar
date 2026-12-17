@@ -289,6 +289,34 @@ class BotTests(unittest.TestCase):
                 self.assertEqual([method for method, _ in api.calls], ["getUpdates"])
                 self.assertEqual(self.store.get_offset(), 41)
 
+    def test_poll_does_not_replay_duplicates_or_regress_the_offset(self):
+        class Poll(Fake):
+            def call(self, method, **kwargs):
+                if method == "getUpdates":
+                    self.calls.append((method, kwargs))
+                    return [
+                        {"update_id": 42, **msg("/demo")},
+                        {"update_id": 40, **msg("/demo")},
+                        {"update_id": 42, **msg("/demo")},
+                        {"update_id": 41, **msg("/help")},
+                    ]
+                return super().call(method, **kwargs)
+
+        self.store.set_offset(41)
+        api = Poll()
+        Bot(api, self.store, []).poll(once=True)
+        self.assertEqual([method for method, _ in api.calls],
+                         ["getUpdates", "sendMessage", "sendRichMessage"])
+        self.assertEqual(api.calls[0][1]["offset"], 41)
+        self.assertEqual(self.store.get_offset(), 43)
+
+        # Simulate an old batch being returned again after the poller restarts.
+        api.calls.clear()
+        Bot(api, self.store, []).poll(once=True)
+        self.assertEqual([method for method, _ in api.calls], ["getUpdates"])
+        self.assertEqual(api.calls[0][1]["offset"], 43)
+        self.assertEqual(self.store.get_offset(), 43)
+
     def test_poll_checkpoint_survives_restart(self):
         class Poll(Fake):
             def call(self, method, **kwargs):
