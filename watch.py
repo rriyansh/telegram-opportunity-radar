@@ -26,14 +26,18 @@ def git(*args: str) -> str:
     return subprocess.check_output(["git", *args], cwd=ROOT, text=True, timeout=40).strip()
 
 
-def sync() -> str:
+def checked_revision() -> str:
     if git("remote", "get-url", "origin").removesuffix(".git") != ORIGIN.removesuffix(".git"):
         raise UpdateBlocked("Auto-update requires the official HTTPS origin.")
     if git("branch", "--show-current") != "main":
         raise UpdateBlocked("Auto-update requires a checkout on main.")
     if git("status", "--porcelain", "--untracked-files=no"):
         raise UpdateBlocked("Tracked local edits exist; not overwriting them.")
-    current = git("rev-parse", "HEAD")
+    return git("rev-parse", "HEAD")
+
+
+def sync() -> str:
+    current = checked_revision()
     git("fetch", "--quiet", "--no-tags", ORIGIN, "refs/heads/main")
     candidate = git("rev-parse", "FETCH_HEAD")
     if candidate != current:
@@ -73,11 +77,11 @@ def main():
 
     previous_handler = signal.signal(signal.SIGTERM, stop_on_signal)
     try:
+        current = checked_revision()
         token = resolve_token(force_prompt=True)
         if args.publish_profile:
             username = publish(Telegram(token), args.publish_profile)
             print(f'Profile published for @{username}.')
-        current = git("rev-parse", "HEAD")
         requirements = (ROOT / "requirements-media.txt").read_bytes()
         child = start(token)
         print(f"Watching main every {INTERVAL}s. Running {current[:8]}.", flush=True)

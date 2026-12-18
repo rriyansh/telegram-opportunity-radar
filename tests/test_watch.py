@@ -62,7 +62,7 @@ child = Mock()
 child.poll.return_value = None
 old_handler = signal.getsignal(signal.SIGTERM)
 with patch.object(watch, "resolve_token", return_value="fixture"), \
-     patch.object(watch, "git", return_value="a" * 40), \
+     patch.object(watch, "checked_revision", return_value="a" * 40), \
      patch.object(watch, "start", return_value=child), \
      patch.object(watch.time, "sleep", side_effect=lambda _: signal.raise_signal(signal.SIGTERM)):
     watch.main()
@@ -71,6 +71,19 @@ child.wait.assert_called_once_with(timeout=8)
 assert signal.getsignal(signal.SIGTERM) == old_handler
 """], cwd=watch.ROOT, capture_output=True, text=True, timeout=10)
         self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_invalid_checkout_exits_before_prompt_or_publish(self):
+        with patch.object(sys, "argv", ["watch.py", "--publish-profile", "FixtureBot"]), \
+             patch.object(watch, "git", return_value="https://github.com/example/fork.git"), \
+             patch.object(watch, "resolve_token") as token, \
+             patch.object(watch, "publish") as publish, \
+             patch.object(watch, "start") as start:
+            with self.assertRaises(SystemExit) as stopped:
+                watch.main()
+        self.assertEqual(stopped.exception.code, 1)
+        token.assert_not_called()
+        publish.assert_not_called()
+        start.assert_not_called()
 
     def test_real_fast_forward_and_local_edits_guard(self):
         with tempfile.TemporaryDirectory() as tmp:

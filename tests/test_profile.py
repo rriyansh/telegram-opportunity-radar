@@ -15,6 +15,24 @@ class ProfileTests(unittest.TestCase):
         api.call.assert_called_once_with("getMe")
         api.upload_png.assert_not_called()
 
+    def test_does_not_write_if_telegram_omits_username(self):
+        for response in (None, [], {}, {"username": None}, {"username": ""}):
+            with self.subTest(response=response):
+                api = MagicMock()
+                api.call.return_value = response
+                with self.assertRaisesRegex(ValueError, "did not return the bot username"):
+                    publish(api, "PowerToolRobot")
+                api.call.assert_called_once_with("getMe")
+                api.upload_png.assert_not_called()
+
+    def test_missing_confirmation_is_reported_cleanly(self):
+        api = MagicMock()
+        api.call.side_effect = [{"username": "PowerToolRobot"}, True, True, True, True, None]
+        api.upload_png.return_value = True
+        with patch("radar.profile.avatar_png", return_value=b"placeholder-png"):
+            with self.assertRaisesRegex(ValueError, "saved field from getMyName"):
+                publish(api, "PowerToolRobot")
+
     def test_profile_payloads_and_confirmation_reads(self):
         api = MagicMock()
         commands = [{"command": k, "description": v} for k, v in COMMANDS]
