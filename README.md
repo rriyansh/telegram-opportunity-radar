@@ -66,6 +66,8 @@ The profile setup applies the display name, an original toolbox avatar, descript
 
 ### Keep the running bot on main
 
+Run `.venv/bin/python watch.py --check` first to verify your local branch, origin, and tracked edits. It does not ask for a token, fetch, or start the bot.
+
 After installing the media requirements, run `.venv/bin/python watch.py` from a clean `main` checkout of the official repo. This is opt-in: the watcher fetches official `main` every 30 seconds, fast-forwards only, installs changed media requirements, and restarts the bot when it picks up a new commit. It refuses to overwrite tracked edits or divergent history. The token is prompted once and passed through the bot process environment, not put in a command or written to disk. Keep the terminal open; stop with Ctrl+C. Other bot configuration, including the private tester allowlist, is still loaded from your local .env.
 
 QR PNGs use dark violet-to-blue modules on a white quiet zone, rendered locally.

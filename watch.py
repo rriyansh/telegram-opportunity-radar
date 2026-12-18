@@ -68,7 +68,9 @@ def start(token: str) -> subprocess.Popen:
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--publish-profile', metavar='BOT_USERNAME', help='Apply branding once, before starting.')
+    action = parser.add_mutually_exclusive_group()
+    action.add_argument("--publish-profile", metavar="BOT_USERNAME", help="Apply branding once, before starting.")
+    action.add_argument("--check", action="store_true", help="Check the local checkout without prompting or starting.")
     args = parser.parse_args()
     child = None
 
@@ -78,6 +80,9 @@ def main():
     previous_handler = signal.signal(signal.SIGTERM, stop_on_signal)
     try:
         current = checked_revision()
+        if args.check:
+            print(f"Checkout ready at {current[:8]}; no bot started.")
+            return
         token = resolve_token(force_prompt=True)
         if args.publish_profile:
             username = publish(Telegram(token), args.publish_profile)
