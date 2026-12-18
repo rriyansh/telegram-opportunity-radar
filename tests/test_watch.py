@@ -1,9 +1,11 @@
+import io
 import os
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
 import unittest
+from contextlib import redirect_stdout
 from unittest.mock import patch
 
 import png
@@ -71,6 +73,19 @@ child.wait.assert_called_once_with(timeout=8)
 assert signal.getsignal(signal.SIGTERM) == old_handler
 """], cwd=watch.ROOT, capture_output=True, text=True, timeout=10)
         self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_check_prints_revision_without_signing_in_or_starting(self):
+        output = io.StringIO()
+        with patch.object(sys, "argv", ["watch.py", "--check"]), \
+             patch.object(watch, "checked_revision", return_value="a" * 40), \
+             patch.object(watch, "resolve_token") as token, \
+             patch.object(watch, "publish") as publish, \
+             patch.object(watch, "start") as start, redirect_stdout(output):
+            watch.main()
+        self.assertIn("aaaaaaaa", output.getvalue())
+        token.assert_not_called()
+        publish.assert_not_called()
+        start.assert_not_called()
 
     def test_invalid_checkout_exits_before_prompt_or_publish(self):
         with patch.object(sys, "argv", ["watch.py", "--publish-profile", "FixtureBot"]), \
