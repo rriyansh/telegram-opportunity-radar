@@ -63,7 +63,9 @@ def avatar_png() -> bytes:
 
 def publish(api: Telegram, expected: str) -> str:
     account = api.call("getMe")
-    username = account["username"]
+    username = account.get("username") if isinstance(account, dict) else None
+    if not isinstance(username, str) or not username.strip():
+        raise ValueError("Telegram did not return the bot username; no profile fields were changed.")
     if username.casefold() != expected.removeprefix("@").casefold():
         raise ValueError("Token is for a different bot; no profile fields were changed.")
     picture = avatar_png()
@@ -81,7 +83,8 @@ def publish(api: Telegram, expected: str) -> str:
     for method, key, value in (("getMyName", "name", NAME),
                                ("getMyShortDescription", "short_description", ABOUT),
                                ("getMyDescription", "description", DESCRIPTION)):
-        if api.call(method).get(key) != value:
+        saved = api.call(method)
+        if not isinstance(saved, dict) or saved.get(key) != value:
             raise ValueError(f"Telegram did not return the saved field from {method}.")
     if api.call("getMyCommands") != [{"command": k, "description": v} for k, v in COMMANDS]:
         raise ValueError("Telegram did not return the saved command list.")
